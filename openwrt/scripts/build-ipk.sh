@@ -37,6 +37,9 @@ put "$OUT/ruijie-auth" usr/sbin/ruijie-auth 0755
 put "$ROOT/files/etc/init.d/ruijie-auth" etc/init.d/ruijie-auth 0755
 put "$ROOT/files/etc/init.d/ruijie-disguise" etc/init.d/ruijie-disguise 0755
 put "$ROOT/files/etc/config/ruijie-auth" etc/config/ruijie-auth 0600
+put "$ROOT/files/etc/config/wwan-watchdog" etc/config/wwan-watchdog 0644
+put "$ROOT/files/etc/init.d/wwan-watchdog" etc/init.d/wwan-watchdog 0755
+put "$ROOT/files/etc/wwan-watchdog.sh" etc/wwan-watchdog.sh 0755
 put "$ROOT/files/etc/sysctl.d/90-ruijie.conf" etc/sysctl.d/90-ruijie.conf 0644
 put "$ROOT/files/etc/hotplug.d/iface/90-ruijie-auth" etc/hotplug.d/iface/90-ruijie-auth 0755
 put "$ROOT/files/etc/hotplug.d/net/90-ruijie-usbwan" etc/hotplug.d/net/90-ruijie-usbwan 0755
@@ -86,7 +89,7 @@ Description: Ruijie campus network 802.1X authenticator with LuCI management.
 EOF
 
 # Keep the user's accounts/settings/profile across an ipk upgrade.
-printf '/etc/config/ruijie-auth\n' > "$CONTROL/conffiles"
+printf '/etc/config/ruijie-auth\n/etc/config/wwan-watchdog\n' > "$CONTROL/conffiles"
 
 cat > "$CONTROL/postinst" <<'EOF'
 #!/bin/sh
@@ -96,6 +99,8 @@ chmod 700 /etc/ruijie-auth /etc/ruijie-auth/profiles 2>/dev/null
 chmod 600 /etc/config/ruijie-auth 2>/dev/null
 /etc/init.d/ruijie-auth restart >/dev/null 2>&1 || true
 /etc/init.d/ruijie-disguise restart >/dev/null 2>&1 || true
+/etc/init.d/wwan-watchdog enable >/dev/null 2>&1 || true
+/etc/init.d/wwan-watchdog restart >/dev/null 2>&1 || true
 exit 0
 EOF
 chmod 0755 "$CONTROL/postinst"

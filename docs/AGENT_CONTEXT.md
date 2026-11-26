@@ -547,6 +547,7 @@ Deep Freeze：
 | `docs/OPENWRT_FEASIBILITY.md` | OpenWrt 早期可行性评估（历史决策记录） |
 | `docs/MODEL_PORTFOLIO_AUDIT.md` | 路由器机型覆盖审计、体积分层与优先适配清单 |
 | `docs/WAVE1_BUILD.md` | Wave 1 15 个 mipsel 机型的构建结果与校验 |
+| `docs/WWAN_STA_WATCHDOG.md` | HXXY-WiFi STA 3 秒无限重连守护：证据、实现、验证 |
 | `docs/protocols/README.md` | 逐协议档案索引 |
 | `docs/FROZEN_DEPLOYMENT.md` | 部署、升级与运行环境记录 |
 | `profiles/README.md` | 档案字段、正式档案与导入 |
@@ -864,6 +865,32 @@ tail-compare.json、full-diff-report.json）。
   README 与《固件刷写教程》的版本、尺寸、静默窗口说明已同步。
   GitHub Release `v0.11.5` 发布整机固件、ipk、mipsle/amd64 静态二进制，
   C# 客户端沿用 1.0.0（本版无改动）。
+
+## 16. 2026-11-27 HXXY-WiFi STA 重连守护
+
+现象：路由器 2.4G STA（`wireless.wwan`，HXXY-WiFi，PEAP/EAP-MSCHAPv2）
+半夜反复掉线，旧 watchdog 10 秒一轮但清不掉 supplicant 的
+`TEMP-DISABLED`，实际不产生新尝试。
+
+- **根因在校园网侧，不是配置或密码**：11-26 23:18:43 同配置同账号 PEAP
+  成功并拿到 DHCP `10.80.1.102`；00:05:58 AP `Reason: 3=DEAUTH_LEAVING`
+  踢人，00:06 起 PEAP 被拒；同时手动触发有线 EAP-MD5 报
+  `未找到认证服务器`，有线 WAN 也 ping 不通网关。
+- **有线/无线策略不同**：只有有线守护遵守 `quiet_start/quiet_end`
+  （00:00–06:00），无线整夜无限重试。
+- **关键机制**：单独 `wpa_cli enable_network` 返回 OK 但
+  `[TEMP-DISABLED]` 不清除；`disable_network` + `enable_network` +
+  `bssid_ignore clear` + `reconnect` 才能清标记并立刻发起新 EAP
+  （00:25:08、00:28:16 实测）。
+- **实现**：`openwrt/files/etc/wwan-watchdog.sh`（3s tick 状态机，无限
+  重试，握手中不打断，`stall_reset=6`）、`etc/init.d/wwan-watchdog`
+  （procd，START=97）、`etc/config/wwan-watchdog`（UCI 默认值）。
+  `build-image.sh` 补 `S97wwan-watchdog` 链接；`build-ipk.sh` 安装三文件
+  并把配置写进 conffiles。
+- **实机**：已部署 R3G 并 `enable`，约 7–9 秒一次完整 EAP 尝试，日志节流
+  （首条 + 每 20 条）。重启后由 S97 自启。
+- 详情见 `docs/WWAN_STA_WATCHDOG.md`。ipk/固件版本号未改动，下次正式
+  构建时再决定是否升版本。
 
 
 
