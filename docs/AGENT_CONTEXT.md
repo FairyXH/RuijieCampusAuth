@@ -919,6 +919,34 @@ tail-compare.json、full-diff-report.json）。
   `debugfs .../user_power` = 23，EEPROM HE80 为 26–27 dBm。
 - 详情见 `docs/USB_WIFI_SLOT.md`。
 
+## 18. 2026-11-27 板载 5G AP 关联失败（mt76x2e RX 挂死）
+
+现象：`ZhangCampus`（radio1 / ch60 / VHT80）在客户端扫到 99% 信号，
+但连接时卡在 `associating` 6 秒后失败，Windows 报「网络拒绝加入」。
+
+- **判据一**：AP 侧 beacon 正常。用扩展坞的 MT7921U 做空口扫描，
+  `ZhangCampus` 以 ch60 / VHT80 / center 58 / RSN PSK+CCMP 正常出现；
+  Windows `netsh wlan show networks mode=bssid` 也报 99%。排除"AP 没起来"。
+- **判据二**：配置文件正确。`netsh wlan show profile ... key=clear` 显示
+  保存的是 WPA2-Personal / CCMP / `<YOUR_PASSWORD>@`，与 UCI 完全一致；
+  `wpa_psk_file` 为空（正常，`wpa_passphrase` 单独生效）。
+- **判据三（根因）**：`/sys/kernel/debug/ieee80211/phy1/mt76/` 下
+  `tx_hang_reset: 1`、`agc: low_gain 1 / false_cca 46168`，
+  station 表里客户端是 `associated: no / authorized: no` 的僵尸条目，
+  hostapd 反复 `deauthenticated due to inactivity`。
+  即 **RX 路径挂死：能发 beacon，收不到客户端的认证帧**，所以客户端
+  一直等不到 auth response，最终"拒绝加入"。
+  诱因是 18:57 的 `ieee80211 phy1: Hardware restart was requested`。
+- **修复**：`wifi down radio1` → `rmmod mt76x2e` → `modprobe mt76x2e`
+  → `wifi up radio1`（phy1 → phy10，PCI 路径不变，radio1 自动重绑）。
+  `wifi down/up` 只重启 hostapd，动不了驱动，**必须重载模块**。
+- **验证**：客户端 10.0.1.214 关联成功，`authorized/authenticated/
+  associated` 全 yes，-24 dBm，866→351 Mbps，ping 网关 0ms、
+  ping 223.5.5.5 22ms。
+- **易误读**：`rx-queues` 的 `hw-queued 255` 是满环待收，属正常；
+  `Bss Load channel utilisation 60%` 是 RX 挂死导致 CCA 恒忙的**症状**，
+  不是邻频干扰（邻居 `ZCF` 在 ch44，80MHz 块 36–48，与 ch52–64 不重叠）。
+
 
 
 
