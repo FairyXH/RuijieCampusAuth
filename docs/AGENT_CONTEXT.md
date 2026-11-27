@@ -548,6 +548,7 @@ Deep Freeze：
 | `docs/MODEL_PORTFOLIO_AUDIT.md` | 路由器机型覆盖审计、体积分层与优先适配清单 |
 | `docs/WAVE1_BUILD.md` | Wave 1 15 个 mipsel 机型的构建结果与校验 |
 | `docs/WWAN_STA_WATCHDOG.md` | HXXY-WiFi STA 3 秒无限重连守护：证据、实现、验证 |
+| `docs/USB_WIFI_SLOT.md` | USB 网卡槽位按物理路径自动绑定、死节清理与信道/txpower 坑 |
 | `docs/protocols/README.md` | 逐协议档案索引 |
 | `docs/FROZEN_DEPLOYMENT.md` | 部署、升级与运行环境记录 |
 | `profiles/README.md` | 档案字段、正式档案与导入 |
@@ -891,6 +892,32 @@ tail-compare.json、full-diff-report.json）。
   （首条 + 每 20 条）。重启后由 S97 自启。
 - 详情见 `docs/WWAN_STA_WATCHDOG.md`。ipk/固件版本号未改动，下次正式
   构建时再决定是否升版本。
+
+## 17. 2026-11-27 USB 无线网卡槽位自动绑定
+
+需求：扩展坞上的 MT7921AU（`0e8d:7961`）开一个开放 SSID `Openwrt`，
+5GHz ch149。重新插拔后 AP 消失。
+
+- **根因**：`wifi-device` 用物理路径索引 phy。扩展坞换口后路径从
+  `usb2/2-1/2-1.2` 变成 `usb2/2-1/2-1.3`，`radio4` 的 `path` 失效，
+  netifd 找不到 phy，AP 静默消失且不报错。
+- **死节来源**：`hotplug.d/ieee80211/10-wifi-detect` 与
+  `hotplug.d/net/91-usb-wifi` 都会在发现未配置 phy 时跑 `wifi config`，
+  为每个新路径补一个 `band=6g + disabled=1` 的 `radioN`（CN 下 6GHz 全
+  禁用，永远起不来）。这是 radio2/radio3/radio4 反复出现的来源。
+- **实现**：新增 `openwrt/files/etc/hotplug.d/ieee80211/20-usb-wifi-slot`，
+  在 phy 级 hotplug 上按 VID/PID 认卡，把 `radio4.path` 重指向当前路径，
+  清掉指向已消失 USB phy 的死节（含其 iface），再 `network reload` +
+  `wifi up radio4`（重试 3 次）。`91-usb-wifi` 增加 VID/PID 跳过，避免
+  与槽位迁移重复 `wifi reload`。
+- **实测**：`rmmod mt7921u` + `modprobe` 模拟重插，自动 `radio4 up on
+  phy9`，落在 ch149；故障注入（假路径 + 假 `radio9`）也能自动纠正并清理。
+- **信道坑**：MT7921 固件在 80MHz 块内吸附边缘主信道，请求 149→153、
+  161→157；40MHz 同样，20MHz 不受影响。但**固件首次 set_channel 尊重
+  请求值**，真实插拔（固件重载）得到的是 149，后续重配才漂到 153。
+- **txpower**：`iw` 报 3 dBm 是 mt7921 不写回 `wdev` 的显示问题，实际
+  `debugfs .../user_power` = 23，EEPROM HE80 为 26–27 dBm。
+- 详情见 `docs/USB_WIFI_SLOT.md`。
 
 
 

@@ -1,0 +1,95 @@
+#!/bin/sh
+
+# Bind a USB Wi-Fi adapter to a fixed UCI radio slot.
+#
+# wifi-device sections are keyed by physical path. A dock adapter changes
+# that path whenever it is replugged (usb2/2-1/2-1.2 -> usb2/2-1/2-1.3), so
+# a pinned path goes stale: netifd finds no matching phy and the AP silently
+# disappears. Re-point the slot at the adapter's current path instead, then
+# restart only that radio.
+#
+# This also sweeps wifi-device sections that `wifi config` created for USB
+# phys which no longer exist. Left alone they pile up as radioN with the
+# default band=6g and disabled=1, one per port change.
+
+[ "$ACTION" = "add" ] || exit 0
+
+SLOT=radio4
+VID=0e8d
+PID=7961
+
+# DEVPATH=/devices/platform/1e1c0000.xhci/usb2/2-1/2-1.3/2-1.3:1.0/ieee80211/phy7
+case "$DEVPATH" in
+	*/usb*/ieee80211/phy*) ;;
+	*) exit 0 ;;
+esac
+
+IFACE_DIR=${DEVPATH%/ieee80211/*}      # .../usb2/2-1/2-1.3/2-1.3:1.0
+USB_DEV=$(basename "${IFACE_DIR%/*}")  # 2-1.3
+PHY=${DEVPATH##*/}                     # phy7
+
+[ "$(cat /sys/bus/usb/devices/$USB_DEV/idVendor 2>/dev/null)" = "$VID" ] || exit 0
+[ "$(cat /sys/bus/usb/devices/$USB_DEV/idProduct 2>/dev/null)" = "$PID" ] || exit 0
+
+NEW_PATH=${IFACE_DIR#/devices/}
+OLD_PATH=$(uci -q get wireless.$SLOT.path)
+
+if [ "$NEW_PATH" != "$OLD_PATH" ]; then
+	logger -t usb-wifi "$SLOT path: '$OLD_PATH' -> '$NEW_PATH'"
+	uci -q set wireless.$SLOT.path="$NEW_PATH"
+	uci -q commit wireless
+fi
+
+# Drop sections pointing at USB phys that are gone. Onboard radios use a PCI
+# path and are never touched.
+. /lib/functions.sh
+config_load wireless
+
+STALE=
+_scan_dev() {
+	local cfg="$1" p
+	config_get p "$cfg" path
+	case "$p" in */usb*) ;; *) return ;; esac
+	[ "$cfg" = "$SLOT" ] && return
+	[ -d "/sys/devices/$p" ] && return
+	STALE="$STALE $cfg"
+}
+config_foreach _scan_dev wifi-device
+
+for s in $STALE; do
+	_drop_iface() {
+		local cfg="$1" dev
+		config_get dev "$cfg" device
+		[ "$dev" = "$s" ] && uci -q delete wireless."$cfg"
+	}
+	config_foreach _drop_iface wifi-iface
+	uci -q delete wireless."$s"
+	logger -t usb-wifi "removed stale section $s"
+done
+[ -n "$STALE" ] && uci -q commit wireless
+
+# Detached so the hotplug worker is not held up. netifd caches the phy list,
+# so a plain `wifi up` can miss a phy that registered after the module
+# reloaded; `network reload` first, then retry until the slot reports up.
+(
+	i=0
+	while [ $i -lt 20 ]; do
+		iw phy "$PHY" info >/dev/null 2>&1 && break
+		sleep 1
+		i=$((i+1))
+	done
+
+	i=0
+	while [ $i -lt 3 ]; do
+		ubus call network reload >/dev/null 2>&1
+		/sbin/wifi up "$SLOT" >/dev/null 2>&1
+		sleep 8
+		if ubus call network.wireless status 2>/dev/null |
+			sed -n "/\"$SLOT\"/,/^\t}/p" | grep -q '"up": true'; then
+			logger -t usb-wifi "$SLOT up on $PHY ($USB_DEV)"
+			exit 0
+		fi
+		i=$((i+1))
+	done
+	logger -t usb-wifi "$SLOT failed to come up on $PHY ($USB_DEV)"
+) &

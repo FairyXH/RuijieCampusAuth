@@ -15,7 +15,22 @@ case "$INTERFACE" in
 esac
 
 [ -d "/sys/class/net/$INTERFACE/wireless" ] || exit 0
-[ -n "$(readlink -f "/sys/class/net/$INTERFACE/device" 2>/dev/null | grep usb)" ] || exit 0
+
+devpath=$(readlink -f "/sys/class/net/$INTERFACE/device" 2>/dev/null)
+case "$devpath" in
+	*usb*) ;;
+	*) exit 0 ;;
+esac
+
+# The dock MT7921U has a path-independent slot handler of its own
+# (hotplug.d/ieee80211/20-usb-wifi-slot). Skip it here, otherwise every
+# replug runs `wifi config` and a full `wifi reload` on top of the slot
+# migration.
+usbdev=$(basename "$(dirname "$devpath")")
+if [ "$(cat "/sys/bus/usb/devices/$usbdev/idVendor" 2>/dev/null)" = "0e8d" ] &&
+   [ "$(cat "/sys/bus/usb/devices/$usbdev/idProduct" 2>/dev/null)" = "7961" ]; then
+	exit 0
+fi
 
 (
 	sleep 3
