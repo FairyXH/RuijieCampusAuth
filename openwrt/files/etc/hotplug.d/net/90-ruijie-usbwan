@@ -1,6 +1,8 @@
 #!/bin/sh
 
-# Adopt an Android/iPhone USB tethering netdev as the backup WAN.
+# Adopt an Android/iPhone USB tethering netdev as the preferred WAN.
+# The campus wired link is contested and pauses 00:00-06:00, so the tether is
+# first choice and mwan3 demotes wan only when this device disappears.
 # Android usually exposes RNDIS (usb0) or CDC-NCM (wwan0), older
 # devices use CDC-Ethernet (usb0); iPhone ipheth uses eth1. The sysfs
 # device path check keeps us from grabbing a non-USB port that happens
@@ -23,7 +25,7 @@ if ! uci -q get network.usbwan >/dev/null 2>&1; then
 	uci set network.usbwan=interface
 	uci set network.usbwan.proto='dhcp'
 	uci set network.usbwan.device="$INTERFACE"
-	uci set network.usbwan.metric='100'
+	uci set network.usbwan.metric='10'
 	uci commit network
 	logger -t ruijie-usbwan "created usbwan on $INTERFACE"
 else

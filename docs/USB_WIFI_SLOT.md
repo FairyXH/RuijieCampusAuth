@@ -120,5 +120,29 @@ MT7921 固件在 80MHz 块内**不尊重边缘主信道**。实测矩阵（`cent
 1. 槽位名写死 `radio4`、VID/PID 写死 `0e8d:7961`。换别的 USB 网卡需要改常量。
 2. 如果卡被插到**另一个 hub**（路径前缀不是 `usb2/2-1`），路径照样会更新，
    但 `91-usb-wifi` 会对它走通用分支（因为 VID/PID 匹配仍会跳过，实际不会）。
-3. 卡完全拔掉时 `radio4` 静默不启动，不产生错误日志——这是设计上的预期。
+3. 卡完全拔掉时 `radio4` 以 `disabled=1` 停用，hostapd 里不再保留幽灵
+   BSS；插回时由 `20-usb-wifi-slot` 自动改回 `disabled=0` 并拉起。
 4. `10-wifi-detect` 补出的临时死节有极短窗口存在，随后被删除。
+
+## 8. 拔卡后必须停用槽位（幽灵 BSS 与 beacon 风暴）
+
+只把 `radio4.path` 留着不管，拔卡后 netifd 仍把 `radio4` 报成
+`up: true`，hostapd 里留下一个已经没有 phy 的 BSS：
+
+```
+ubus list | grep hostapd
+hostapd.phy10-ap0      # 在用的板载 5G AP
+hostapd.phy9-ap0       # 早已消失的 MT7921U
+logread: hostapd: Failed to set beacon parameters   # 每 6 秒一次
+```
+
+内核里已经没有对应 phy，`ip link` 也没有 netdev，但 hostapd 每次重设
+beacon 都失败。后果不是 AP 挂掉（`phy10-ap0` 上的客户端照常转发），
+而是**系统日志被刷爆**：16KB 的 logread 环形缓冲区只剩约 8 分钟历史，
+排查其他问题时什么都看不到。
+
+处理方式：`uci set wireless.radio4.disabled='1'` + `wifi down radio4`，
+BSS 立刻消失、报错停止。`20-usb-wifi-slot` 负责反向操作（插卡时把
+`disabled` 改回 `0` 并提交），所以停用不影响下次插卡。注意**不能**用
+`wifi reload` 代替 `wifi down radio4`：后者只拆这一个 radio，前者会把
+在用的 5G AP 也重建一次。

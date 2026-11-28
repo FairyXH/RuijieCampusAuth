@@ -37,8 +37,17 @@ OLD_PATH=$(uci -q get wireless.$SLOT.path)
 if [ "$NEW_PATH" != "$OLD_PATH" ]; then
 	logger -t usb-wifi "$SLOT path: '$OLD_PATH' -> '$NEW_PATH'"
 	uci -q set wireless.$SLOT.path="$NEW_PATH"
-	uci -q commit wireless
 fi
+
+# The slot is parked with disabled=1 while the adapter is unplugged, otherwise
+# netifd keeps a phantom phyN-ap0 BSS alive and hostapd logs "Failed to set
+# beacon parameters" every few seconds. Re-enable it on insert.
+if [ "$(uci -q get wireless.$SLOT.disabled)" != "0" ]; then
+	logger -t usb-wifi "$SLOT re-enabled on $PHY ($USB_DEV)"
+	uci -q set wireless.$SLOT.disabled='0'
+fi
+
+uci -q commit wireless
 
 # Drop sections pointing at USB phys that are gone. Onboard radios use a PCI
 # path and are never touched.

@@ -2,9 +2,11 @@
 # Keep the wireless STA uplink (for example HXXY-WiFi) associated.
 #
 # Retry policy: one attempt every $interval seconds (default 3), forever.
-# This intentionally ignores ruijie-auth's night quiet window: only the wired
-# EAP-MD5 daemon pauses at night, the STA keeps trying because the campus WLAN
-# accepts a fraction of attempts and succeeds as soon as a slot frees.
+# The campus WLAN accepts only a fraction of attempts, so the STA keeps trying
+# instead of giving up. While ruijie-auth reports its night quiet window the
+# cadence widens to $quiet_interval (default 60): that window closes PEAP on
+# the campus WLAN too, and each rejected attempt bounces the wwan interface
+# through netifd and floods mwan3 hotplug.
 #
 # A rejected EAP exchange leaves the network block TEMP-DISABLED inside
 # wpa_supplicant. Plain ENABLE_NETWORK does not clear that flag in this build,
@@ -29,6 +31,8 @@ INTERVAL=$(cfg interval); [ -n "$INTERVAL" ] || INTERVAL=3
 IP_GRACE=$(cfg ip_grace); [ -n "$IP_GRACE" ] || IP_GRACE=30
 STALL_RESET=$(cfg stall_reset); [ -n "$STALL_RESET" ] || STALL_RESET=15
 SOCKET_RECOVER=$(cfg socket_recover_cooldown); [ -n "$SOCKET_RECOVER" ] || SOCKET_RECOVER=30
+QUIET_INTERVAL=$(cfg quiet_interval); [ -n "$QUIET_INTERVAL" ] || QUIET_INTERVAL=60
+QUIET_STATUS=/var/run/ruijie-auth/status.json
 
 log() {
 	logger -t "$TAG" "$*"
@@ -75,6 +79,14 @@ net_temp_disabled() {
 
 has_ipv4() {
 	ip -4 addr show dev "$IFACE" 2>/dev/null | grep -q "inet "
+}
+
+# ruijie-auth pauses inside its configured quiet window and publishes the
+# state in status.json. A missing or unreadable file means "not paused" so a
+# stopped daemon never parks the watchdog.
+quiet_active() {
+	[ -r "$QUIET_STATUS" ] || return 1
+	grep -Eq '"state"[[:space:]]*:[[:space:]]*"paused"' "$QUIET_STATUS"
 }
 
 # One retry: clear a temp-disable left by a rejected EAP, drop the BSSID
@@ -173,6 +185,15 @@ while :; do
 		stall=0
 		attempts=$((attempts + 1))
 		poke
+
+		if quiet_active; then
+			if [ "$last_state" != "quiet" ]; then
+				log "quiet window active; retrying every ${QUIET_INTERVAL}s"
+			fi
+			last_state="quiet"
+			sleep "$QUIET_INTERVAL"
+			continue
+		fi
 
 		if [ "$last_state" != "retry" ] || [ $((attempts % 20)) -eq 0 ]; then
 			log "$IFACE ($SSID) not connected (wpa_state=${state:-unknown}); retry #$attempts"

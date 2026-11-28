@@ -74,6 +74,7 @@ wpa_cli reconnect
 | `enabled` | 1 | 总开关 |
 | `iface` / `device` / `network` | 空 | 留空自动识别第一个 `mode='sta'` 接口 |
 | `interval` | 3 | tick 间隔（秒） |
+| `quiet_interval` | 60 | `ruijie-auth` 处于静默窗口时的重试间隔 |
 | `ip_grace` | 30 | 关联成功但无 IPv4 多久后拉起 DHCP |
 | `stall_reset` | 6 | 握手中超过多久强制重来 |
 | `socket_recover_cooldown` | 30 | 控制 socket 消失后的重建冷却 |
@@ -102,5 +103,10 @@ wpa_cli reconnect
    调大（例如 10）即可。
 3. STA 每次成功关联都会占用本账号的一个无线会话名额（1 有线 + 2 无线
    政策）。这是账号共享场景下的固有成本，不是本守护引入的。
-4. 无线不遵循 `quiet_window` 是刻意设计：只有有线 EAP-MD5 守护在
-   00:00–06:00 暂停。
+4. 静默窗口内改为 `quiet_interval`（默认 60 秒）重试，而不是完全停手：
+   同一窗口里校园 WLAN 也拒绝 PEAP，3 秒节奏只会让 netifd 每 6 秒把
+   `wwan` 接口上下一次、并发出一条 mwan3 hotplug 事件。2026-11-29
+   实测：窗口内降到 60 秒后，`Interface 'wwan' is now down` 不再增长，
+   load average 从 2.12 落到 0.64。窗口结束时守护进程按 `interval`
+   立刻恢复密集重试。把 `quiet_interval` 调成与 `interval` 相同即可
+   退回旧行为。

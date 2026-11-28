@@ -8,8 +8,13 @@ config wwan-watchdog 'main'
 	option network ''
 
 	# Retry cadence in seconds. Every tick reconnects when the STA is not
-	# associated; attempts are infinite and independent of the quiet window.
+	# associated; attempts are infinite.
 	option interval '3'
+
+	# Cadence while ruijie-auth reports its quiet window (status.json state
+	# "paused"). The campus WLAN rejects PEAP in that window too, so the
+	# tighter cadence only churns netifd and mwan3.
+	option quiet_interval '60'
 
 	# Bring the DHCP client back when the STA is associated but has no
 	# address for this many seconds.

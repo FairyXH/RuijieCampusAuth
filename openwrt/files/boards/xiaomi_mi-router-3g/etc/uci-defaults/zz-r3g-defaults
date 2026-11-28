@@ -103,9 +103,22 @@ if [ -f /etc/config/mwan3 ]; then
 		uci -q set mwan3.$uplink.down='3'
 		uci -q set mwan3.$uplink.up='2'
 	done
+	# Preferred egress is the phone tether; the campus link is the fallback.
+	# The member section names are historical, the metric option ranks them.
+	uci -q set mwan3.usbwan_m2_w1.metric='1'
+	uci -q set mwan3.wan_m1_w1.metric='2'
 	uci commit mwan3
 	/etc/init.d/mwan3 restart >/dev/null 2>&1 || true
 fi
+
+# Keep the netifd main-table metrics aligned with the mwan3 order so traffic
+# that never reaches the mwan3 rules still leaves through the tether. The USB
+# hotplug sets usbwan.metric on creation; wan needs the higher metric here.
+uci -q set network.wan.metric='20'
+if [ -n "$(uci -q get network.usbwan)" ]; then
+	uci -q set network.usbwan.metric='10'
+fi
+uci commit network
 
 # SQM parameters are easy to lose across sysupgrade because the old overlay
 # config wins over the image file. Keep the parameters in sync but leave the

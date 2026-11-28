@@ -947,6 +947,65 @@ tail-compare.json、full-diff-report.json）。
   `Bss Load channel utilisation 60%` 是 RX 挂死导致 CCA 恒忙的**症状**，
   不是邻频干扰（邻居 `ZCF` 在 ch44，80MHz 块 36–48，与 ch52–64 不重叠）。
 
+## 19. 2026-11-29 出口切到 USB 安卓共享 + 幽灵 BSS/STA 抖动修复
+
+现象：夜间 Wi-Fi 客户端"上不了网"；希望出口固定走 USB 里的安卓共享。
+
+现场实测（00:50–01:15，R3G 已连续运行 3 天 12 小时）：
+
+- `ruijie-auth` 处于静默窗口（`status.json` state=`paused`，消息
+  「校园网认证关闭时段（00:00-06:00）」）。校园 `wan` 有地址
+  `172.18.28.39/17`，但 ping 网关 `172.18.0.1` 与 `223.5.5.5` 全丢，
+  该出口是死的。
+- `mwan3` 已判定 wan offline / usbwan online，failover 生效；路由器
+  自身与客户端实测出口都是 `120.32.222.53`（福建电信，手机蜂窝）。
+  即"完全没有网"并不成立，坏的是**旧连接**和两个后台循环。
+- **幽灵 BSS**：`ubus list` 里除在用的 `hostapd.phy10-ap0` 还有
+  `hostapd.phy9-ap0`（MT7921U 早已拔掉，`radio4` 仍 `disabled=0`），
+  hostapd 每 6 秒 `Failed to set beacon parameters`，16KB logread
+  只剩约 8 分钟历史。`wifi down radio4` 后报错立即停止，`phy10-ap0`
+  上的两个客户端不受影响。
+- **STA 抖动**：`wwan`（HXXY-WiFi）在静默窗口内仍每 6 秒重连，
+  netifd 每次 `Interface 'wwan' is now down`，mwan3 hotplug 跟着抖；
+  load average 2.12，dmesg 被 `phy0-sta0` deauth 刷满。
+- 另发现 `/tmp/sta-test.conf` 的调试版 `wpa_supplicant -i sta0 -dd`
+  残留进程（早期 STA 实验），已 kill。
+
+改动（已部署 R3G，配置备份 `/root/cfg-backup-20261129-0105`）：
+
+- `wireless.radio4.disabled=1`（拔卡状态）；`20-usb-wifi-slot` 在
+  `0e8d:7961` 的 phy 接入时把 `disabled` 改回 `0` 再 `wifi up radio4`。
+- mwan3 成员 metric 对调：`usbwan_m2_w1=1`、`wan_m1_w1=2`，策略仍是
+  `failover`，只是顺序反过来。netifd 主表 metric：`usbwan=10`、
+  `wan=20`，未打标的流量也从 tether 出去。
+- `wwan-watchdog` 新增 `quiet_interval=60`：`status.json` 报 paused 时
+  按 60 秒重试，窗口结束立刻恢复 `interval`。`sh -n` 通过。
+- 出厂脚本同步：`/etc/config/mwan3` 成员 metric、`zz-r3g-defaults`
+  强制 metric（覆盖旧 overlay）、`90-ruijie-usbwan` 新建 usbwan 用
+  `metric=10`。
+
+验证：
+
+- `mwan3 policies` → `usbwan (100%)`；`ip route` 主表 `eth1` metric 10
+  优先于 `wan` metric 20；`/proc/net/nf_conntrack` 里 447 条流打
+  0x200、仅 2 条 0x100（路由器自身 IGMP）。
+- 客户端 HTTP 200，出口 `120.32.222.53`；`phy10-ap0` 两个站点
+  `authorized/authenticated/associated` 全 yes，AP 计数持续增长。
+- 90 秒观测：`Interface 'wwan' is now down` 无新增，beacon 报错 0，
+  load average 2.12 → 0.64。
+- 误判提醒：Windows 同网段有两条接口时会话走 metric 更低的那个，
+  `curl --interface 10.0.1.214` 并不保证走 Wi-Fi；判断 Wi-Fi 是否
+  转发要看 `iw dev phy10-ap0 station dump` 的该站点 tx/rx 增量。
+
+遗留：
+
+- `flush_conntrack=1` 实际无效：镜像里没有 `conntrack` 可执行文件
+  （`conntrack-tools` 未装），mwan3 的 flush 静默失败。要真正生效需把
+  `conntrack-tools` 加进包集；否则切换时旧流只能靠超时自愈。
+- `netifd: wwan ... notify_proto ... Permission denied` 随退避降到
+  60 秒一次，wwan 的 DHCP 回调仍不通，未深挖。
+- 想改回「校园优先」：把两个成员 metric 换回 1/2 并 `mwan3 restart`。
+
 
 
 
