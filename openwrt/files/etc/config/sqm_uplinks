@@ -1,0 +1,19 @@
+# Per-uplink capacity table for the br-lan fair-share shaper (kbit/s).
+# Names match /etc/config/network interface names.
+#
+# sqm-uplink-sync picks the uplink currently carrying the default route and
+# resizes the shaper to these numbers, so uplinks can come and go freely.
+# An uplink that is not listed here falls back to 90% of its negotiated
+# link speed, and is logged with tag "sqm-uplink".
+
+config uplink 'wan'
+	option download '85000'
+	option upload '55000'
+
+config uplink 'wwan'
+	option download '15000'
+	option upload '20000'
+
+config uplink 'usbwan'
+	option download '85000'
+	option upload '40000'

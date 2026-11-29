@@ -1,0 +1,8 @@
+# Put your custom commands here that should be executed once
+# the system init finished. By default this file does nothing.
+
+# Size the br-lan fair-share shaper to whichever uplink is active at boot.
+# SQM (S50sqm) has already started by the time rc.local runs.
+[ -x /usr/sbin/sqm-uplink-sync ] && /usr/sbin/sqm-uplink-sync
+
+exit 0

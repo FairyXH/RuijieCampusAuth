@@ -549,6 +549,7 @@ Deep Freeze：
 | `docs/WAVE1_BUILD.md` | Wave 1 15 个 mipsel 机型的构建结果与校验 |
 | `docs/WWAN_STA_WATCHDOG.md` | HXXY-WiFi STA 3 秒无限重连守护：证据、实现、验证 |
 | `docs/USB_WIFI_SLOT.md` | USB 网卡槽位按物理路径自动绑定、死节清理与信道/txpower 坑 |
+| `docs/QOS_FAIR_SHARE.md` | 局域网按主机公平分配 + 低延迟整形（CAKE 锚定 br-lan，随上行源自适应） |
 | `docs/protocols/README.md` | 逐协议档案索引 |
 | `docs/FROZEN_DEPLOYMENT.md` | 部署、升级与运行环境记录 |
 | `profiles/README.md` | 档案字段、正式档案与导入 |
@@ -1011,3 +1012,43 @@ tail-compare.json、full-diff-report.json）。
 
 
 
+
+## 20. 2026-11-29 局域网公平分配与低延迟整形（CAKE on br-lan）
+
+需求：单台设备下载不得占满链路；多台同时使用时按**在线负载**均分（空闲设备不
+占份额）；满载延迟对所有人保持低位；wan / wwan / usbwan 随时增删要自动跟随。
+
+结论与落点（详见 `docs/QOS_FAIR_SHARE.md`）：
+
+- SQM 挂 wan 做不到按主机均分。下载走 wan ingress → IFB，而 tc ingress 在
+  PREROUTING 之前，包未 DNAT、无 conntrack；cake 的 `nat` 依赖
+  `skb->_nfct`（`sch_cake.c: cake_update_flowkeys()` 里
+  `nf_ct_get_tuple_skb()` 直接 return false），于是 `dual-dsthost` 退化成
+  按流均分。仓库早先「SQM 挂 wan 98M→46M」的注释即源于此路。
+- 改为把 SQM 锚定在 `br-lan`：egress 是下载（已 DNAT，`dual-dsthost`），
+  ingress/IFB 是上传（未 SNAT，`dual-srchost`）。两个方向都带真实主机地址，
+  且整形点与上行源解耦。
+- 方向映射是反的：`sqm.lan.download` = 客户端上传，`sqm.lan.upload` = 客户端下载。
+- 档位：下载 85000 kbit、上传 55000 kbit。wan 口协商 100M，实测净荷约 87M；
+  上传满速时网关 12% 丢包 / 35ms，压到 55M 后 0% / 9.6ms。
+- 自适应：`sqm-uplink-sync` 按 `ip route get` + ubus `l3_device` 反查逻辑接口，
+  查 `sqm_uplinks` 档位表后用 `tc qdisc change` 热更新；hotplug ifup/ifdown
+  （延迟 4s 复查）+ rc.local + 每 2 分钟 cron。表外源按链路速率 90% 兜底，
+  取不到合理值则保持原状，并有 >=1000 kbit 下限防止误读限死全网。
+
+实测（满载下载，路由侧探针）：
+
+- 网关延迟 34ms/76ms → **4.4ms/9.1ms**
+- 外网延迟 108ms/203ms（25% 丢包）→ **26.0ms/31.5ms（0% 丢包）**
+- 吞吐 65~86 Mbit（受镜像端限制），CPU idle 63%，无额外压力
+- `ifdown wan` 实测：档位切到 wwan 的 15M/20M，`ifup wan` 恢复 85M/55M
+
+坑与遗留：
+
+- `linklayer 'ethernet'` 对 cake 不生效（未设 `linklayer_adaptation_mechanism`），
+  显示 `noatm overhead 0`；85M IP 速率对应 L2 约 85.8M，仍在 100M 之内。
+- br-lan 整形不区分外网与局域网互传，1G 有线口互传同样受 85M 约束。
+- 内核未编译 `veth` / `macvlan`，无法在路由器上伪造第二台主机验证分流比例；
+  钩子位置已用 `tc -s` 计数实证（50MB 下载 → egress +54.8MB、ingress +2.0MB）。
+- 每 2 分钟 cron 兜底来自 `openwrt/files/etc/crontabs/root`；仓库版缺 leigod 那行
+  （路由器上实际存在），未补齐以免混入无关变更。

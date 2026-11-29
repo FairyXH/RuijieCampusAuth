@@ -1,0 +1,13 @@
+#!/bin/sh
+# Resize the br-lan fair-share shaper whenever an uplink appears or disappears.
+#
+# SQM ships its own 11-sqm hook, but it only restarts instances for the device
+# that changed (not br-lan), so it neither helps nor interferes here.
+
+[ "$ACTION" = ifup ] || [ "$ACTION" = ifdown ] || exit 0
+
+/usr/sbin/sqm-uplink-sync
+
+# mwan3 flips the default route a moment after the interface event, so
+# re-check once routing has settled.
+( sleep 4; /usr/sbin/sqm-uplink-sync ) >/dev/null 2>&1 &

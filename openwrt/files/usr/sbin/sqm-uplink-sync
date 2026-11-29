@@ -1,0 +1,88 @@
+#!/bin/sh
+# Keep the br-lan fair-share shaper sized to the uplink that actually carries
+# traffic, so wan / wwan / usbwan (or any future uplink) can be added or
+# removed at any time without re-touching the qdiscs.
+#
+# The SQM section is anchored on br-lan, where direction names are inverted
+# relative to a WAN interface:
+#   sqm.lan.download  shapes br-lan INGRESS == LAN clients UPLOADING
+#   sqm.lan.upload    shapes br-lan EGRESS  == LAN clients DOWNLOADING
+# so an uplink's upload capacity feeds sqm.lan.download and its download
+# capacity feeds sqm.lan.upload.
+
+. /lib/functions.sh
+
+TABLE=sqm_uplinks
+SECTION=lan
+TAG=sqm-uplink
+
+log() { logger -t "$TAG" "$*"; }
+
+dev=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.*[ ]dev \([^ ]*\).*/\1/p' | head -n 1)
+[ -n "$dev" ] || { log "no default route, shaper unchanged"; exit 0; }
+
+# Map the egress device back to its logical network interface.
+name=""
+for i in $(ubus list 'network.interface.*' 2>/dev/null | sed -n 's/^network\.interface\.//p'); do
+	l3=$(ubus call "network.interface.$i" status 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+	[ "$l3" = "$dev" ] && { name="$i"; break; }
+done
+
+cap_dl=""
+cap_ul=""
+if [ -n "$name" ]; then
+	cap_dl=$(uci -q get "$TABLE.$name.download")
+	cap_ul=$(uci -q get "$TABLE.$name.upload")
+fi
+
+# Unknown uplink: derive from the negotiated link speed when the driver
+# reports one (works for ethernet/USB, not for Wi-Fi STA devices).
+if [ -z "$cap_dl" ] || [ -z "$cap_ul" ]; then
+	spd=$(cat "/sys/class/net/$dev/speed" 2>/dev/null)
+	case "$spd" in
+		''|*[!0-9]*) spd=0 ;;
+	esac
+	if [ "$spd" -gt 0 ] 2>/dev/null; then
+		# /sys reports Mbit/s; shape at 90% and convert to kbit/s.
+		cap_dl=$((spd * 900))
+		cap_ul=$cap_dl
+		log "uplink $dev not in $TABLE, derived ${cap_dl}kbit from link speed ${spd}Mbit"
+	fi
+fi
+
+[ -n "$cap_dl" ] && [ -n "$cap_ul" ] || { log "unknown uplink $dev, shaper unchanged"; exit 0; }
+
+# Refuse implausible values: a bad read must never throttle the whole LAN.
+case "$cap_dl$cap_ul" in
+	*[!0-9]*) log "non-numeric capacity for $dev ($cap_dl/$cap_ul), shaper unchanged"; exit 0 ;;
+esac
+if [ "$cap_dl" -lt 1000 ] || [ "$cap_ul" -lt 1000 ]; then
+	log "implausible capacity for $dev (${cap_dl}/${cap_ul}kbit), shaper unchanged"
+	exit 0
+fi
+
+want_download=$cap_ul
+want_upload=$cap_dl
+have_download=$(uci -q get "sqm.$SECTION.download")
+have_upload=$(uci -q get "sqm.$SECTION.upload")
+
+if [ "$have_download" != "$want_download" ] || [ "$have_upload" != "$want_upload" ]; then
+	uci set "sqm.$SECTION.download=$want_download"
+	uci set "sqm.$SECTION.upload=$want_upload"
+	uci commit sqm
+	log "uplink $name ($dev): download cap ${cap_dl}kbit upload cap ${cap_ul}kbit"
+fi
+
+# Resize live. A sqm start/stop cycle would drop packets and re-run tc.
+if ! tc qdisc show dev br-lan 2>/dev/null | grep -q cake; then
+	/etc/init.d/sqm start >/dev/null 2>&1
+	log "shaper was missing on br-lan, started sqm"
+	exit 0
+fi
+
+tc qdisc change dev br-lan root cake bandwidth "${want_upload}kbit" 2>/dev/null
+if [ -d /sys/class/net/ifb4br-lan ]; then
+	tc qdisc change dev ifb4br-lan root cake bandwidth "${want_download}kbit" 2>/dev/null
+fi
+
+exit 0

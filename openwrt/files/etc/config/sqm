@@ -1,29 +1,34 @@
-# CAKE on the campus WAN, per-host fair sharing.
+# Fair-share shaper anchored on br-lan, so it is independent of which uplink
+# (wan / wwan / usbwan) currently carries traffic. sqm-uplink-sync resizes it
+# to the active uplink; see docs/QOS_FAIR_SHARE.md.
 #
-# Disabled by default. Measured on this MT7621 board with UA3F active:
-#   SQM off          -> 82 Mbit, 71-81 ms under full download
-#   CAKE 98M/rtt30ms -> 46 Mbit, 26-33 ms under full download
-# Both ingress and egress run a per-packet queue, so CAKE costs roughly
-# 35-40 Mbit here. Throughput won; enable this in
-# LuCI -> Network -> SQM QoS when a link needs latency shaping more than
-# speed. The parameters below are kept so turning it on is one click.
+# DIRECTION MAPPING ON A BRIDGE (inverted relative to a WAN interface):
+#   "download" (SQM ingress, IFB cake) == LAN clients UPLOADING to internet
+#   "upload"   (SQM egress, root cake) == LAN clients DOWNLOADING from internet
 #
-# dual-srchost/dual-dsthost make CAKE isolate individual LAN hosts, so one
-# download cannot starve every other device.
+# Why br-lan and not wan: cake resolves per-host isolation from the packet
+# header only. On wan ingress the IFB runs before DNAT, so every flow still
+# carries the WAN address and dual-dsthost silently degrades to per-flow.
+# On br-lan both directions carry real host addresses:
+#   egress  = post-DNAT  -> dual-dsthost is fair between receivers
+#   ingress = pre-SNAT   -> dual-srchost is fair between senders
+# Idle hosts get no share; a lone downloader can still use the whole link.
+#
+# Rates: 100 Mbit negotiated port, measured ~87 Mbit payload. 85000/55000 kbit
+# keep cake as the bottleneck (so queueing happens here, not upstream) while
+# leaving most of the ceiling usable. Retune in /etc/config/sqm_uplinks.
 
-config queue 'wan'
-	option enabled '0'
-	option interface 'wan'
-	option download '95000'
-	option upload '95000'
+config queue 'lan'
+	option enabled '1'
+	option interface 'br-lan'
+	option download '55000'
+	option upload '85000'
 	option qdisc 'cake'
 	option script 'piece_of_cake.qos'
-	option qdisc_advanced '0'
-	option ingress_ecn 'ECN'
-	option egress_ecn 'ECN'
+	option iqdisc_opts 'dual-srchost'
+	option eqdisc_opts 'dual-dsthost'
+	option qdisc_advanced '1'
 	option qdisc_really_really_advanced '1'
-	option iqdisc_opts 'dual-dsthost'
-	option eqdisc_opts 'dual-srchost'
 	option linklayer 'ethernet'
 	option overhead '0'
 	option debug_logging '0'
