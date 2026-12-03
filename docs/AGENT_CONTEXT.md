@@ -1186,3 +1186,22 @@ keep 40/40、无窗口，苹果 CDN 下行持续 40 Mbps）。
   `--from-auth` 恢复。
 - 注意：认证器静默窗口若改动，需重跑 `netalive window --from-auth`
   （或改 LuCI 表单），两者不会自动联动。
+
+### 21.5 2026-12-04 00:35：netalive 0.3.2（LuCI 状态面板全 "-" 修复）
+
+用户反馈运行状态页所有格子都是 `-`。根因：settings.js 用
+`fs.read('/var/run/netalive/status.json')`，而 rpcd 匹配 ACL 前解析软链，
+`/var/run` → `/tmp/run`，ACL 里写的 `/var/run/...` 匹配不上 → 每次 poll 被拒
+→ `.catch` 静默 → 全是初始 `-`。
+
+修复（`e097498`）：面板改走 `fs.exec('/usr/sbin/netalive',['status','--json'])`
+（= ruijie-auth 的做法），删掉死的 file-read ACL 项；poll 失败在"消息"行显式
+报错；数值格式化不再用 `String.prototype.format`（LuCI 的 printf 子集版本
+差异会让 `%.2f` 原样输出），改为显式拼接。
+
+验证手段（没有 LuCI 密码，无法点浏览器）：**Node 桩环境跑真实视图模块**——
+用 Function 包装加载 settings.js（它有顶层 `return`，CJS 拿不到导出），
+stub `view/form/fs/poll/uci/ui/E/_`，喂真实 status.json，断言每个 cell
+文本。结果：`na-state` 暂停态、`na-week` 20.78 GiB、`na-totals` 10 会话 4 让行
+全部正确，仅 `na-down/up/warn` 因暂停态无流、无告警而为 `-`。
+脚本在 `%TEMP%\panel_harness.js`（未入库）。这个手法可复用于任何 LuCI 视图。

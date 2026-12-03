@@ -232,3 +232,15 @@ zoneinfo，Go 静态二进制不带 tzdata 会退回 UTC，日界会差 8 小时
 （闪存磨损可忽略；硬崩溃最多丢 30 分钟统计）。`netalive status` 与
 LuCI 基本设置页的状态面板均显示四行。统计自 0.3.0 起计，重启/升级
 保留。
+
+## LuCI 读取状态的约定（0.3.2 起）
+
+LuCI 页面**不要**用 `fs.read` 读 `/var/run/netalive/status.json`：rpcd 在匹配
+ACL 路径前会解析软链，而 OpenWrt 的 `/var/run` 指向 `/tmp/run`，所以 ACL
+里写 `/var/run/...` 永远匹配不上，请求被拒且 `.catch` 静默后页面只剩 `-`。
+统一走 `fs.exec('/usr/sbin/netalive', ['status','--json'])`（与
+ruijie-auth 概览页一致），ACL 只需 `exec` 权限。
+
+另外页面内的数值格式化不要依赖 `String.prototype.format`：LuCI 的 printf
+子集各版本支持不一（`%.2f`/`%02d` 可能原样输出），`fmtMbps/fmtBytes/
+fmtMinute` 已改为显式拼接。
