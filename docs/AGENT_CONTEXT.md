@@ -1052,3 +1052,54 @@ tail-compare.json、full-diff-report.json）。
   钩子位置已用 `tc -s` 计数实证（50MB 下载 → egress +54.8MB、ingress +2.0MB）。
 - 每 2 分钟 cron 兜底来自 `openwrt/files/etc/crontabs/root`；仓库版缺 leigod 那行
   （路由器上实际存在），未补齐以免混入无关变更。
+
+## 21. 2026-12-03 netalive：校园网空闲保持插件（0.1.0）
+
+需求：仅在其他设备空闲时产生受限速的持续哑流量防踢线；其他设备一用网
+立即让行；自身流量绝不计入"忙碌"判定（防震荡）。设计审查先过一轮
+（用户逐项拍板：一体 ipk、混合空闲口径、基本设置命名、egress 兼容逻辑口/
+设备名、探测+手动测试都要、状态面板要、国内预置源）。
+
+落点（详见 `docs/NETALIVE.md`）：
+
+- `openwrt/netalive/`：Go 本体（module `netalive`，仅 golang.org/x/sys）。
+  关键机制：SO_MARK 0x4E41 + 独立 nft 表 `inet netalive` 四路计数
+  （postrouting meta mark 分 self/other_tx；prerouting ct mark 分
+  self/other_rx——下行回程靠 output 链写 conntrack 认出）；令牌桶限速；
+  状态机 watch→probe→active→cooldown/backoff（空闲 6s 确认、让行单采样
+  即时、冷却 5s、退避 60s）；UCI mtime 热重载；ubus l3_device 解析出口。
+- `openwrt/luci-app-netalive/`：三视图（基本设置+实时状态轮询、下行源、
+  上行源，GridSection+form.Button 每行"测试"）、menu.d、acl.d（fs.exec
+  CLI + read status.json）、po/zh_Hans 全译。
+- `openwrt/scripts/build-go-netalive.sh` / `build-ipk-netalive.sh`：仿
+  ruijie-auth 管线（CGO=0 mipsle softfloat、po2lmo、外层 tar.gz ipk、
+  conffile /etc/config/netalive、postinst HUP rpcd）。
+- VM 接入变更：VMware 现为 **NAT**，`root@192.168.247.134`
+  （密钥 `D:/Important/SSH/vm_ubuntu_26`，Go 1.25.5 / Ubuntu 26.04.1）。
+  同步用 tar-over-ssh；R3G 传文件用 `ssh 'cat >'` 管道（无 sftp-server，
+  scp 会失败）。
+
+验证：
+
+- `go test ./...` 全绿（含 -race、httptest 集成测试需 root 的 SO_MARK）。
+  过程中修掉两个真 bug：pacer 令牌桶上限=速率导致 n>rate 时死等（上限改
+  max(rate, n)）；probe 未在采样窗口截止+流的首字节/终态不报（1s 粒度太粗）。
+- R3G 实机：66.9 Mbps 家庭下载全部入 other、self 恒 0；probe 4 Mbps 限速
+  零漂移、3.56s 墙钟；激活后 2.00 Mbps 稳跑；LAN 客户端打流 → ≤2s 让行
+  （原因入档）；配置热重载；LuCI 三视图 200 + zh-cn lmo。
+- 路由器已装 `netalive 0.1.0`（`ipk/` 树有 SHA256SUMS），**默认 enabled=0**，
+  想启用在 LuCI「服务 → Network keep-alive」打开。
+
+预置源结论：下行 4 家国内镜像实测可用（阿里云/华为云/腾讯云/北外，
+禁用态预置）；上行无稳定国内公共端点（CF __up 被出口 403、LibreSpeed
+公共实例不可靠），文档给 speedtest-go 自建方案（VPS 单二进制，
+`--enable-upload`）。
+
+遗留：
+
+- 多架构出包未做（build-arches-netalive.sh 可仿 build-arches.sh）；
+  首个验证机型 mipsel_24kc 已够 R3G 用。
+- 上行链路未实测（无源；待 VPS 自建后用 LuCI"测试"按钮验证）。
+- 长跑（24h 内存/CPU/闪存零增长）未做。
+- 饥饿边界（keep≥链路1/4）与 flow_offloading 开启场景仅在状态页警告，
+  无运行时守卫。
