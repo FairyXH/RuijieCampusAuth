@@ -1,0 +1,35 @@
+config netalive 'main'
+	option enabled '0'
+	option idle '1'
+	option keep_down '2'
+	option keep_up '1'
+	option enable_down '1'
+	option enable_up '1'
+	list egress 'wan'
+
+# 下行测速源：大文件 GET 目标，内容读入内存即丢弃，不写闪存。
+# 以下四条在 2026-12 从校园网出口实测可用；列表顺序即故障轮换优先级。
+# 启用前建议在 LuCI「下行测速源」页逐条点“测试”挑好用的。
+config downsource
+	option name '阿里云镜像'
+	option url 'https://mirrors.aliyun.com/ubuntu/ls-lR.gz'
+	option enabled '0'
+
+config downsource
+	option name '华为云镜像'
+	option url 'https://mirrors.huaweicloud.com/ubuntu/ls-lR.gz'
+	option enabled '0'
+
+config downsource
+	option name '腾讯云镜像'
+	option url 'https://mirrors.cloud.tencent.com/ubuntu/ls-lR.gz'
+	option enabled '0'
+
+config downsource
+	option name '北外镜像'
+	option url 'https://mirrors.bfsu.edu.cn/ubuntu/ls-lR.gz'
+	option enabled '0'
+
+# 上行测速源：需要能接收长 chunked POST 随机数据的端点。
+# 国内公共互联网没有稳定的上行接收端；自建方案见 docs/NETALIVE.md
+# （librespeed/speedtest-go 单文件，或 nginx 丢弃 location）。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"sync"
 	"time"
 
 	"netalive/internal/config"
@@ -13,7 +14,7 @@ import (
 // Options tunes a probe run.
 type Options struct {
 	BytesPerSec float64       // rate cap during probing (recommended 2x keep)
-	Duration    time.Duration // per-source sample time
+	Duration    time.Duration // per-source sample window after the first byte
 	Stall       time.Duration // no-progress abort
 }
 
@@ -28,14 +29,42 @@ type Result struct {
 	Error       string  `json:"error,omitempty"`
 }
 
-// One probes a single source for the configured duration.
+// sampleReport arms the sample window: the clock starts at the first
+// reported byte, not at dial time, so slow connects do not eat the
+// measurement.
+type sampleReport struct {
+	tracker *streamer.ProgressTracker
+	once    sync.Once
+	cancel  context.CancelFunc
+	sample  time.Duration
+}
+
+func (s *sampleReport) report(st streamer.Stats) {
+	s.tracker.Report(st)
+	s.once.Do(func() {
+		time.AfterFunc(s.sample, s.cancel)
+	})
+}
+
+// One probes a single source: it streams for exactly the sample window
+// once data flows, then cancels mid-stream on purpose.
 func One(ctx context.Context, direction string, src config.Source, opts Options) Result {
 	res := Result{Direction: direction, Name: src.Name, URL: src.URL}
 
-	ctx, cancel := context.WithTimeout(ctx, opts.Duration+5*time.Second)
-	defer cancel()
+	// Outer bound: dial + sample + slack.
+	outerCtx, outerCancel := context.WithTimeout(ctx, opts.Duration+15*time.Second)
+	defer outerCancel()
+
+	sampleCtx, cancelSample := context.WithCancel(outerCtx)
+	defer cancelSample()
 
 	tracker := streamer.NewProgressTracker(direction)
+	sampler := &sampleReport{
+		tracker: tracker,
+		cancel:  cancelSample,
+		sample:  opts.Duration,
+	}
+
 	streamOpts := streamer.Options{
 		Direction:   direction,
 		Name:        src.Name,
@@ -45,29 +74,41 @@ func One(ctx context.Context, direction string, src config.Source, opts Options)
 		Stall:       opts.Stall,
 	}
 
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		if direction == "up" {
+			// 1 MiB of fresh random data is plenty for a short probe.
+			block := streamer.NewBlockSource(sampleCtx, 1024*1024, 0)
+			err = streamer.RunUpload(sampleCtx, streamOpts, block, sampler.report)
+		} else {
+			err = streamer.RunDownload(sampleCtx, streamOpts, sampler.report)
+		}
+		done <- err
+	}()
+
 	var err error
-	if direction == "up" {
-		// 1 MiB of fresh random data is plenty for a short probe.
-		block := streamer.NewBlockSource(ctx, 1024*1024, 0)
-		err = streamer.RunUpload(ctx, streamOpts, block, tracker.Report)
-	} else {
-		err = streamer.RunDownload(ctx, streamOpts, tracker.Report)
+	select {
+	case err = <-done:
+	case <-outerCtx.Done():
+		err = outerCtx.Err()
 	}
 
 	// The probe cancels mid-stream on purpose; that is success as long
-	// as bytes actually flowed.
+	// as bytes actually flowed. The rate is measured against the sample
+	// window, not the raw elapsed time.
 	stats := tracker.Result()
 	res.Bytes = stats.Bytes
-	res.AchievedBps = stats.AchievedBps
-	if err != nil && ctx.Err() != nil && stats.Bytes == 0 {
-		res.Error = "timeout: no data"
-		return res
+	res.AchievedBps = 0
+	if stats.Bytes > 0 {
+		res.AchievedBps = float64(stats.Bytes) * 8 / opts.Duration.Seconds()
+		res.OK = true
 	}
-	if err != nil {
+	if !res.OK && err != nil {
 		res.Error = err.Error()
 	}
-	if stats.Bytes > 0 {
-		res.OK = true
+	if !res.OK && res.Error == "" {
+		res.Error = "timeout: no data"
 	}
 	return res
 }

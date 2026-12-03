@@ -156,12 +156,13 @@ func RunDownload(ctx context.Context, opts Options, report Reporter) error {
 	p := newPacer(opts.BytesPerSec)
 	buf := make([]byte, chunkSize)
 	var (
-		bytes      uint64
-		start      = time.Now()
-		lastReport = start
+		bytes     uint64
+		start     = time.Now()
+		lastReport time.Time // zero: the first byte reports immediately
 	)
 	for {
 		if streamCtx.Err() != nil {
+			reportStats(opts, "down", bytes, time.Since(start).Seconds(), report)
 			return finish(nil, m, ctx)
 		}
 		n, rerr := resp.Body.Read(buf)
@@ -169,6 +170,7 @@ func RunDownload(ctx context.Context, opts Options, report Reporter) error {
 			bytes += uint64(n)
 			m.touch()
 			if perr := p.Wait(streamCtx, n); perr != nil {
+				reportStats(opts, "down", bytes, time.Since(start).Seconds(), report)
 				return finish(nil, m, ctx)
 			}
 			if now := time.Now(); now.Sub(lastReport) >= reportEvery {
@@ -181,6 +183,7 @@ func RunDownload(ctx context.Context, opts Options, report Reporter) error {
 				reportStats(opts, "down", bytes, time.Since(start).Seconds(), report)
 				return finish(nil, m, ctx)
 			}
+			reportStats(opts, "down", bytes, time.Since(start).Seconds(), report)
 			return finish(fmt.Errorf("read: %w", rerr), m, ctx)
 		}
 	}
@@ -224,10 +227,12 @@ func RunUpload(ctx context.Context, opts Options, block *BlockSource, report Rep
 
 	resp, err := markedClient().Do(req)
 	if err != nil {
+		reportStats(opts, "up", body.bytes(), time.Since(body.start).Seconds(), report)
 		return finish(fmt.Errorf("request: %w", err), m, ctx)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 500 {
+		reportStats(opts, "up", body.bytes(), time.Since(body.start).Seconds(), report)
 		return finish(fmt.Errorf("http %d", resp.StatusCode), m, ctx)
 	}
 	// A reply means the sink closed the request; drain it and report.

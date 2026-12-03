@@ -1,0 +1,18 @@
+{
+	"luci-app-netalive": {
+		"description": "netalive keep-alive management",
+		"read": {
+			"file": {
+				"/usr/sbin/netalive": [ "exec" ],
+				"/var/run/netalive/status.json": [ "read" ]
+			},
+			"uci": [ "netalive" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/netalive": [ "exec" ]
+			},
+			"uci": [ "netalive" ]
+		}
+	}
+}

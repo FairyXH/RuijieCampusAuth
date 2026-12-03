@@ -1,0 +1,14 @@
+#!/bin/sh
+
+chmod 644 /etc/config/netalive 2>/dev/null
+
+# netalive counts forwarded traffic in the netfilter postrouting hook;
+# flow offloading would bypass it. ruijie-auth's uci-defaults already
+# disable it; warn instead of forcing when installed standalone (the
+# daemon surfaces the same warning in LuCI).
+if [ "$(uci -q get firewall.@defaults[0].flow_offloading)" = "1" ]; then
+	echo "netalive: firewall flow_offloading is enabled; busy detection will be skewed" >&2
+fi
+
+/etc/init.d/netalive enable 2>/dev/null
+exit 0

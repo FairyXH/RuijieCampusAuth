@@ -1,0 +1,187 @@
+#
+# Simplified Chinese translation for luci-app-netalive.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-netalive\n"
+"PO-Revision-Date: 2026-12-03 00:00+0800\n"
+"Last-Translator: YG\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Accounting table error, no traffic is generated"
+msgstr "计数表异常，未产生流量"
+
+msgid "Basic settings"
+msgstr "基本设置"
+
+msgid "Backing off"
+msgstr "退避中"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Current download source"
+msgstr "当前下行源"
+
+msgid "Current upload source"
+msgstr "当前上行源"
+
+msgid "Disabled"
+msgstr "未启用"
+
+msgid "Download keep rate (Mbps)"
+msgstr "下行保持速率（Mbps）"
+
+msgid "Download source list"
+msgstr "下行测速源列表"
+
+msgid "Download sources"
+msgstr "下行测速源"
+
+msgid "Enable download"
+msgstr "启用下行"
+
+msgid "Enable keep-alive"
+msgstr "启用活跃保持"
+
+msgid "Enable upload"
+msgstr "启用上行"
+
+msgid "Enabled"
+msgstr "启用"
+
+msgid ""
+"Endpoints that accept a long chunked POST of random data. There is no "
+"stable public upload sink on the domestic Internet; run one yourself (e. "
+"g. librespeed/speedtest-go) and add it here. Order in the list is the "
+"fallback priority."
+msgstr ""
+"需要能接收长 chunked POST 随机数据的端点。国内公共互联网没有稳定的上行接"
+"收端，建议自建（例如 librespeed/speedtest-go）后添加到这里。列表顺序即"
+"故障轮换的优先级。"
+
+msgid "Egress interfaces"
+msgstr "出口接口"
+
+msgid ""
+"Accounting and traffic generation follow these logical interfaces (or raw "
+"devices). The USB tether rebind is picked up automatically."
+msgstr ""
+"统计与流量发生跟随这些逻辑接口（也可直接填设备名）。USB 网卡重绑会自动跟随。"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Failed: %s"
+msgstr "失败：%s"
+
+msgid "Hard rate cap of generated download traffic."
+msgstr "生成的下行流量的最大限速。"
+
+msgid "Hard rate cap of generated upload traffic."
+msgstr "生成的上行流量的最大限速。"
+
+msgid "Idle threshold (Mbps)"
+msgstr "空闲下限（Mbps）"
+
+msgid "Keeping alive"
+msgstr "保持活跃中"
+
+msgid "Last yield"
+msgstr "最近让行"
+
+msgid ""
+"Large-file GET targets. The body is read into memory and discarded; "
+"nothing is written to flash. Sources are probed and ranked before use; "
+"order in the list is the fallback priority."
+msgstr ""
+"大文件 GET 目标。内容读入内存即丢弃，全程不写闪存。使用前会先探测排序；"
+"列表顺序即故障轮换的优先级。"
+
+msgid "Live rates (self up/down, other up/down)"
+msgstr "实时速率（自身 上/下，其他 上/下）"
+
+msgid "Live status"
+msgstr "运行状态"
+
+msgid "Message"
+msgstr "消息"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Network keep-alive"
+msgstr "网络活跃保持"
+
+msgid ""
+"Generates capped dummy traffic only while other devices are idle, so the "
+"campus network never sees an idle line. Changes apply within seconds; no "
+"service restart needed."
+msgstr ""
+"仅在其他设备空闲时产生受限速的哑流量，让校园网永远看不到空闲线路。修改"
+"数秒内自动生效，无需重启服务。"
+
+msgid "No egress interface"
+msgstr "无出口接口"
+
+msgid "no data"
+msgstr "无数据"
+
+msgid "Other traffic / idle threshold"
+msgstr "其他流量 / 空闲下限"
+
+msgid "Probing for 3 seconds…"
+msgstr "探测中，约 3 秒…"
+
+msgid "Probing sources"
+msgstr "探测测速源中"
+
+msgid "Result: %.2f Mbps, %.1f MiB transferred"
+msgstr "结果：%.2f Mbps，已传输 %.1f MiB"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Test"
+msgstr "测试"
+
+msgid "Testing %s"
+msgstr "测试 %s"
+
+msgid "Totals"
+msgstr "累计"
+
+msgid "URL"
+msgstr "URL"
+
+msgid "Upload keep rate (Mbps)"
+msgstr "上行保持速率（Mbps）"
+
+msgid "Upload source list"
+msgstr "上行测速源列表"
+
+msgid "Upload sources"
+msgstr "上行测速源"
+
+msgid "Warnings"
+msgstr "警告"
+
+msgid "When combined non-self traffic stays below this, the line counts as idle."
+msgstr "非自身流量（上行+下行合计）持续低于该值时，线路视为空闲。"
+
+msgid "Watching for idle"
+msgstr "监测空闲中"
+
+msgid "Yielded (cooldown)"
+msgstr "已让行（冷却）"
+
+msgid "firewall flow_offloading is on and skews the busy detection"
+msgstr "firewall flow_offloading 已开启，会让忙碌判定失真"
+
+msgid "↑ %s / ↓ %s, %d sessions, %d yields"
+msgstr "↑ %s / ↓ %s，会话 %d 次，让行 %d 次"
