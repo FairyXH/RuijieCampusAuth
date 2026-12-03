@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -109,7 +110,7 @@ func testEngine(t *testing.T, cfgText string, reader *fakeReader, installer *fak
 		t.Fatal(err)
 	}
 
-	e := New(cfgPath, filepath.Join(dir, "status.json"), discardLogger{})
+	e := New(cfgPath, filepath.Join(dir, "status.json"), filepath.Join(dir, "stats.json"), discardLogger{})
 	e.dep = Deps{
 		Reader:    reader,
 		Installer: installer,
@@ -380,5 +381,103 @@ func TestConfigReloadStopsStreams(t *testing.T) {
 	}
 	if len(e.runners) != 0 {
 		t.Error("runners survived a config reload")
+	}
+}
+
+// TestWindowPausesOutsideAndResumes: a time window strictly in the
+// future parks the engine in paused with no streams; widening the
+// window over "now" resumes the full idle→probe→active path.
+func TestWindowPausesOutsideAndResumes(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+
+	nowMinute := time.Now().Hour()*60 + time.Now().Minute()
+	futureStart := (nowMinute + 10) % 1440
+	futureEnd := (futureStart + 10) % 1440
+	cfg := "config netalive\n option enabled '1'\n option window_enabled '1'\n" +
+		fmt.Sprintf(" option window_start '%d'\n option window_end '%d'\n", futureStart, futureEnd) +
+		testConfig[strings.Index(testConfig, "config downsource"):]
+
+	e, ctx := testEngine(t, cfg, reader, installer, fs)
+	drive(e, ctx, 6)
+	if e.state != StatePaused {
+		t.Fatalf("state=%s msg=%s, want paused", e.state, e.message)
+	}
+	if len(fs.calls) != 0 {
+		t.Error("streams started outside the time window")
+	}
+
+	// Widen the window to cover "now"; the reload picks it up.
+	time.Sleep(2 * time.Millisecond)
+	start := nowMinute - 5
+	end := nowMinute + 5
+	if start < 0 {
+		start = 0
+	}
+	if end > 1440 {
+		end = 1440
+	}
+	newCfg := "config netalive\n option enabled '1'\n option window_enabled '1'\n" +
+		fmt.Sprintf(" option window_start '%d'\n option window_end '%d'\n", start, end) +
+		testConfig[strings.Index(testConfig, "config downsource"):]
+	if err := os.WriteFile(e.cfgPath, []byte(newCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	drive(e, ctx, 6)
+	if e.state != StateActive {
+		t.Fatalf("state=%s msg=%s, want active inside the window", e.state, e.message)
+	}
+	e.stopStreams()
+}
+
+// TestInWindow covers the wrap semantics.
+func TestInWindow(t *testing.T) {
+	at := func(h, m int) time.Time {
+		return time.Date(2026, 12, 3, h, m, 0, 0, time.Local)
+	}
+	cases := []struct {
+		h, m, start, end int
+		want             bool
+	}{
+		{9, 59, 540, 600, true},   // 09:00-10:00, last minute inside
+		{10, 0, 540, 600, false},  // end-exclusive boundary
+		{8, 59, 540, 600, false},  // before
+		{9, 0, 540, 600, true},    // start-inclusive boundary
+		{23, 30, 1320, 360, true}, // wrap 22:00-06:00
+		{3, 0, 1320, 360, true},   // wrap early morning
+		{12, 0, 1320, 360, false}, // midday outside wrap
+		{5, 0, 300, 300, true},    // start == end: around the clock
+		{15, 0, 300, 300, true},
+	}
+	for _, c := range cases {
+		if got := inWindow(at(c.h, c.m), c.start, c.end); got != c.want {
+			t.Errorf("inWindow(%02d:%02d, %d-%d) = %v, want %v", c.h, c.m, c.start, c.end, got, c.want)
+		}
+	}
+}
+
+// TestStatsAccumulateFromCounters: self counter deltas land in the
+// day/week/month/total buckets.
+func TestStatsAccumulateFromCounters(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	reader.counters = []accounting.Counters{
+		{SelfTx: 1000, SelfRx: 2000},
+		{SelfTx: 3000, SelfRx: 5000},
+	}
+	drive(e, ctx, 2)
+
+	// Both polls contribute deltas (the first from the zero baseline,
+	// since the counters start at zero with the table).
+	day, week, month, total := e.stats.Snapshot(time.Now())
+	if day.Tx != 3000 || day.Rx != 5000 {
+		t.Errorf("day = %+v", day)
+	}
+	if week.Tx != 3000 || month.Rx != 5000 || total.Tx != 3000 {
+		t.Errorf("week/month/total = %+v %+v %+v", week, month, total)
 	}
 }

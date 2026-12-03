@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	_ "time/tzdata"
 
 	"netalive/internal/accounting"
 	"netalive/internal/config"
@@ -17,6 +18,7 @@ import (
 	"netalive/internal/netdev"
 	"netalive/internal/nodes"
 	"netalive/internal/probe"
+	"netalive/internal/stats"
 	"netalive/internal/statusfile"
 	"netalive/internal/version"
 )
@@ -81,7 +83,7 @@ func main() {
 func runDaemon() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	e := engine.New(config.DefaultPath, statusfile.DefaultPath, engine.StdLogger{})
+	e := engine.New(config.DefaultPath, statusfile.DefaultPath, stats.DefaultPath, engine.StdLogger{})
 	if err := e.Run(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "[err] 守护退出: %v\n", err)
 		os.Exit(1)
@@ -124,6 +126,16 @@ func printStatus(s *statusfile.Snapshot) {
 	fmt.Printf("累计:     发送 %.1f MiB / 接收 %.1f MiB，会话 %d，让行 %d\n",
 		float64(s.Totals.TxBytes)/(1024*1024), float64(s.Totals.RxBytes)/(1024*1024),
 		s.Totals.Sessions, s.Totals.Yields)
+	if s.Stats != nil {
+		fmt.Printf("统计:     今日 ↑ %s / ↓ %s\n", humanBytes(s.Stats.Day.TxBytes), humanBytes(s.Stats.Day.RxBytes))
+		fmt.Printf("          本周 ↑ %s / ↓ %s（自 %s）\n", humanBytes(s.Stats.Week.TxBytes), humanBytes(s.Stats.Week.RxBytes), s.Stats.Week.Key)
+		fmt.Printf("          本月 ↑ %s / ↓ %s（%s）\n", humanBytes(s.Stats.Month.TxBytes), humanBytes(s.Stats.Month.RxBytes), s.Stats.Month.Key)
+		fmt.Printf("          总计 ↑ %s / ↓ %s\n", humanBytes(s.Stats.Total.TxBytes), humanBytes(s.Stats.Total.RxBytes))
+	}
+	if s.Window.Enabled {
+		fmt.Printf("时间段:   %04d-%04d（当前%s）\n", s.Window.Start, s.Window.End,
+			map[bool]string{true: "在内", false: "在外"}[s.Window.InWindow])
+	}
 	if s.LastYield != nil {
 		fmt.Printf("最近让行: %s（%s）\n", s.LastYield.Time, s.LastYield.Reason)
 	}
@@ -145,6 +157,7 @@ func stateLabel(state string) string {
 		"backoff":  "退避",
 		"noegress": "无出口",
 		"error":    "错误",
+		"paused":   "时间段外暂停",
 	}
 	if label, ok := labels[state]; ok {
 		return label
@@ -342,5 +355,18 @@ func runNodes(args []string) {
 		fmt.Fprintf(os.Stderr, "已写入 %d 条（守护进程数秒内自动生效）\n", added)
 	} else {
 		fmt.Printf("已写入 %d 条到 UCI，守护进程数秒内自动生效\n", added)
+	}
+}
+
+func humanBytes(n uint64) string {
+	switch {
+	case n >= 1024*1024*1024:
+		return fmt.Sprintf("%.2f GiB", float64(n)/(1024*1024*1024))
+	case n >= 1024*1024:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1024*1024))
+	case n >= 1024:
+		return fmt.Sprintf("%.1f KiB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%d B", n)
 	}
 }

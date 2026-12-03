@@ -31,6 +31,21 @@ type Yield struct {
 	Reason string `json:"reason"`
 }
 
+// Bucket is one traffic-statistics period.
+type Bucket struct {
+	Key     string `json:"key,omitempty"`
+	TxBytes uint64 `json:"tx_bytes"`
+	RxBytes uint64 `json:"rx_bytes"`
+}
+
+// StatsSummary is the day/week/month/total self-traffic accounting.
+type StatsSummary struct {
+	Day   Bucket `json:"day"`
+	Week  Bucket `json:"week"`
+	Month Bucket `json:"month"`
+	Total Bucket `json:"total"`
+}
+
 // Snapshot is the daemon status document.
 type Snapshot struct {
 	Time    string `json:"time"`
@@ -54,6 +69,18 @@ type Snapshot struct {
 		Sessions uint64 `json:"sessions"`
 		Yields   uint64 `json:"yields"`
 	} `json:"totals"`
+
+	// Window reports the active time window in minutes (0..1440).
+	// InWindow is computed by the daemon (which owns the correct
+	// timezone) so CLI/LuCI never re-derive it from their own clock.
+	Window struct {
+		Enabled  bool `json:"enabled"`
+		Start    int  `json:"start"`
+		End      int  `json:"end"`
+		InWindow bool `json:"in_window"`
+	} `json:"window"`
+
+	Stats *StatsSummary `json:"stats,omitempty"`
 
 	LastYield *Yield `json:"last_yield,omitempty"`
 

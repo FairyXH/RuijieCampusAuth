@@ -16,6 +16,51 @@ msgstr ""
 msgid "Accounting table error, no traffic is generated"
 msgstr "计数表异常，未产生流量"
 
+msgid "All time"
+msgstr "总计"
+
+msgid "inside"
+msgstr "当前在内"
+
+msgid "outside"
+msgstr "当前在外"
+
+msgid "around the clock"
+msgstr "全天"
+
+msgid "Enable time window"
+msgstr "启用时间段"
+
+msgid "Only attempt keep-alive between the start and end minutes. The window may wrap midnight (22:00-06:00 = 1320-360); equal start and end mean around the clock."
+msgstr "仅在开始与结束分钟之间尝试保持。时间段可跨午夜（22:00-06:00 = 1320-360）；起止相同表示全天。"
+
+msgid "Outside the time window, paused"
+msgstr "时间段外暂停"
+
+msgid "This month"
+msgstr "本月"
+
+msgid "This week"
+msgstr "本周"
+
+msgid "Time window"
+msgstr "时间段"
+
+msgid "Today"
+msgstr "今日"
+
+msgid "Window end (minutes since midnight)"
+msgstr "时间段结束（分钟）"
+
+msgid "Window start (minutes since midnight)"
+msgstr "时间段开始（分钟）"
+
+msgid "0 = 00:00. Example: 1320 for 22:00."
+msgstr "0 = 00:00。例如 1320 表示 22:00。"
+
+msgid "1440 = 24:00. Example: 360 for 06:00."
+msgstr "1440 = 24:00。例如 360 表示 06:00。"
+
 msgid "Fetches the speedtest.cn pool (via jsdelivr), resolves nodes with public DNS, probes download endpoints and writes the best ones. Takes about 30 seconds; the daemon picks them up automatically."
 msgstr "拉取 speedtest.cn 节点池（经 jsdelivr），用公共 DNS 解析并探测下行端点，把最好的写入列表。约需 30 秒；守护进程自动生效。"
 

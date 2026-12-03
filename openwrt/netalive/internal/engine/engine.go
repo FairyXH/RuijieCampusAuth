@@ -11,6 +11,7 @@ import (
 	"netalive/internal/config"
 	"netalive/internal/netdev"
 	"netalive/internal/probe"
+	"netalive/internal/stats"
 	"netalive/internal/statusfile"
 	"netalive/internal/streamer"
 	"netalive/internal/version"
@@ -26,6 +27,7 @@ const (
 	StateBackoff  = "backoff"
 	StateNoEgress = "noegress"
 	StateError    = "error"
+	StatePaused   = "paused"
 )
 
 const (
@@ -125,6 +127,8 @@ func defaultBlockSource(ctx context.Context) *streamer.BlockSource {
 type Engine struct {
 	cfgPath    string
 	statusPath string
+	statsPath  string
+	stats      *stats.Tracker
 	dep        Deps
 	log        Logger
 
@@ -184,10 +188,12 @@ func (StdLogger) Errorf(format string, args ...interface{}) {
 }
 
 // New builds an engine with production dependencies.
-func New(cfgPath, statusPath string, log Logger) *Engine {
+func New(cfgPath, statusPath, statsPath string, log Logger) *Engine {
 	return &Engine{
 		cfgPath:      cfgPath,
 		statusPath:   statusPath,
+		statsPath:    statsPath,
+		stats:        stats.Load(statsPath),
 		dep:          realDeps(),
 		log:          log,
 		Poll:         2 * time.Second,
@@ -245,18 +251,23 @@ func (e *Engine) Run(ctx context.Context) error {
 func (e *Engine) shutdown() {
 	e.stopStreams()
 	e.abortProbe()
+	if err := e.stats.Save(); err != nil {
+		e.log.Warnf("保存流量统计失败: %v", err)
+	}
 	_ = e.dep.Installer.Destroy()
 	e.log.Infof("netalive 已停止，计数表已清理")
 }
 
 // Tick runs one poll cycle: config reload, egress sync, counter read,
-// state machine step, status write. Exported for deterministic tests.
+// state machine step, status write, throttled stats persistence.
+// Exported for deterministic tests.
 func (e *Engine) Tick(ctx context.Context) {
 	e.reloadConfig()
 	e.syncEgress()
 	e.readCounters()
 	e.step(ctx)
 	e.writeStatus()
+	e.stats.MaybeSave(30 * time.Minute)
 }
 
 // reloadConfig hot-reloads UCI changes.
@@ -311,11 +322,17 @@ func (e *Engine) readCounters() {
 		e.errRetry = time.Now().Add(10 * time.Second)
 		return
 	}
+	var txDelta, rxDelta uint64
 	if counters.SelfTx >= e.lastCount.SelfTx {
-		e.totals.tx += counters.SelfTx - e.lastCount.SelfTx
+		txDelta = counters.SelfTx - e.lastCount.SelfTx
+		e.totals.tx += txDelta
 	}
 	if counters.SelfRx >= e.lastCount.SelfRx {
-		e.totals.rx += counters.SelfRx - e.lastCount.SelfRx
+		rxDelta = counters.SelfRx - e.lastCount.SelfRx
+		e.totals.rx += rxDelta
+	}
+	if txDelta > 0 || rxDelta > 0 {
+		e.stats.Add(txDelta, rxDelta, time.Now())
 	}
 	e.lastCount = counters
 	e.window.Push(time.Now(), counters)
@@ -338,14 +355,51 @@ func (e *Engine) idleBps() float64 {
 	return e.cfg.IdleMbps * 1e6
 }
 
+// inWindow reports whether the given moment is inside the configured
+// active window. A window may wrap midnight; start == end means the
+// window covers the whole day.
+func inWindow(at time.Time, start, end int) bool {
+	if start == end {
+		return true
+	}
+	m := at.Hour()*60 + at.Minute()
+	if start < end {
+		return m >= start && m < end
+	}
+	return m >= start || m < end
+}
+
 // step advances the state machine.
 func (e *Engine) step(ctx context.Context) {
+	// The time window gates every traffic-generating state; outside it
+	// the engine parks in paused and touches nothing.
+	if e.cfg.Enabled && e.cfg.WindowEnabled && !inWindow(time.Now(), e.cfg.WindowStart, e.cfg.WindowEnd) {
+		switch e.state {
+		case StateWatch, StateProbing, StateActive, StateCooldown, StateBackoff:
+			e.stopStreams()
+			e.abortProbe()
+			e.enter(StatePaused, fmt.Sprintf("时间段外（%04d-%04d），暂停",
+				e.cfg.WindowStart, e.cfg.WindowEnd))
+			return
+		}
+	} else if e.state == StatePaused {
+		e.enter(StateWatch, "进入时间段，恢复监测")
+	}
+
 	switch e.state {
 	case StateDisabled:
 		if e.cfg.Enabled {
 			e.enter(StateWatch, "已启用，等待空闲")
 		} else {
 			e.message = "未启用"
+		}
+
+	case StatePaused:
+		if !e.cfg.Enabled {
+			e.enter(StateDisabled, "未启用")
+		} else {
+			e.message = fmt.Sprintf("时间段外（%04d-%04d），暂停",
+				e.cfg.WindowStart, e.cfg.WindowEnd)
 		}
 
 	case StateWatch:
@@ -597,8 +651,28 @@ func (e *Engine) writeStatus() {
 	snap.Totals.RxBytes = e.totals.rx
 	snap.Totals.Sessions = e.totals.sessions
 	snap.Totals.Yields = e.totals.yields
+	snap.Window.Enabled = e.cfg.WindowEnabled
+	snap.Window.Start = e.cfg.WindowStart
+	snap.Window.End = e.cfg.WindowEnd
+	snap.Window.InWindow = !e.cfg.WindowEnabled ||
+		inWindow(time.Now(), e.cfg.WindowStart, e.cfg.WindowEnd)
+	snap.Stats = e.statsSummary()
 	if err := statusfile.Write(e.statusPath, snap); err != nil {
 		e.log.Warnf("写状态文件失败: %v", err)
+	}
+}
+
+// statsSummary maps the tracker buckets into the status document.
+func (e *Engine) statsSummary() *statusfile.StatsSummary {
+	day, week, month, total := e.stats.Snapshot(time.Now())
+	convert := func(b stats.Bucket) statusfile.Bucket {
+		return statusfile.Bucket{Key: b.Key, TxBytes: b.Tx, RxBytes: b.Rx}
+	}
+	return &statusfile.StatsSummary{
+		Day:   convert(day),
+		Week:  convert(week),
+		Month: convert(month),
+		Total: convert(total),
 	}
 }
 

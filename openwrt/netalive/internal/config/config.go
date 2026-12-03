@@ -39,6 +39,13 @@ type Config struct {
 	EnableDown bool
 	EnableUp   bool
 
+	// Time window: keep-alive is only attempted between WindowStart and
+	// WindowEnd (minutes since midnight). The window may wrap midnight
+	// (22:00-06:00 = 1320-360); start == end means around the clock.
+	WindowEnabled bool
+	WindowStart   int
+	WindowEnd     int
+
 	// Egress entries are logical UCI interface names (wan, wwan, ...) or
 	// raw netdev names. The daemon resolves them to devices every cycle.
 	Egress []string
@@ -50,13 +57,16 @@ type Config struct {
 // Default returns the shipped defaults.
 func Default() Config {
 	return Config{
-		Enabled:      false,
-		IdleMbps:     1,
-		KeepDownMbps: 2,
-		KeepUpMbps:   1,
-		EnableDown:   true,
-		EnableUp:     true,
-		Egress:       []string{"wan"},
+		Enabled:       false,
+		IdleMbps:      1,
+		KeepDownMbps:  2,
+		KeepUpMbps:    1,
+		EnableDown:    true,
+		EnableUp:      true,
+		WindowEnabled: false,
+		WindowStart:   0,
+		WindowEnd:     1440,
+		Egress:        []string{"wan"},
 	}
 }
 
@@ -184,6 +194,12 @@ func applyGlobalOption(cfg *Config, key, value string) {
 		cfg.EnableDown = boolValue(value)
 	case "enable_up":
 		cfg.EnableUp = boolValue(value)
+	case "window_enabled":
+		cfg.WindowEnabled = boolValue(value)
+	case "window_start":
+		cfg.WindowStart = clampMinutes(intValue(value, cfg.WindowStart))
+	case "window_end":
+		cfg.WindowEnd = clampMinutes(intValue(value, cfg.WindowEnd))
 	case "egress":
 		// `option egress 'wan wwan'` and `list egress 'wwan'` both work.
 		for _, item := range strings.Fields(value) {
@@ -250,4 +266,23 @@ func floatValue(value string, fallback float64) float64 {
 		return fallback
 	}
 	return parsed
+}
+
+func intValue(value string, fallback int) int {
+	parsed, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}
+
+// clampMinutes keeps a time-of-day minute in 0..1440.
+func clampMinutes(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v > 1440 {
+		return 1440
+	}
+	return v
 }

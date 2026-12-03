@@ -6,6 +6,11 @@ config netalive 'main'
 	option enable_down '1'
 	option enable_up '1'
 	list egress 'wan'
+	# 时间段生效：仅在该分钟区间内尝试保持（自午夜起分钟数）。
+	# 支持跨午夜（22:00-06:00 = 1320-360）；start == end 表示全天。
+	option window_enabled '0'
+	option window_start '0'
+	option window_end '1440'
 
 # 下行测速源：大文件 GET 目标，内容读入内存即丢弃，不写闪存。
 # 以下为 2026-12 从校园网出口实测可用的预置源；列表顺序即故障轮换优先级。

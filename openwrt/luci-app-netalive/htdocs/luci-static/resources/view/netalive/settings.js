@@ -28,7 +28,8 @@ return view.extend({
 			backoff: _('Backing off'),
 			noegress: _('No egress interface'),
 			error: _('Error'),
-			disabled: _('Disabled')
+			disabled: _('Disabled'),
+			paused: _('Outside the time window, paused')
 		};
 
 		function stateBadge(state) {
@@ -64,6 +65,30 @@ return view.extend({
 		var totalsCell = cell('na-totals');
 		var yieldCell = cell('na-yield');
 		var warnCell = cell('na-warn');
+		var windowCell = cell('na-window');
+		var dayCell = cell('na-day');
+		var weekCell = cell('na-week');
+		var monthCell = cell('na-month');
+		var allTimeCell = cell('na-alltime');
+
+		function fmtBytes(n) {
+			if (n >= 1073741824)
+				return '%.2f GiB'.format(n / 1073741824);
+			if (n >= 1048576)
+				return '%.1f MiB'.format(n / 1048576);
+			if (n >= 1024)
+				return '%.1f KiB'.format(n / 1024);
+			return '%d B'.format(n);
+		}
+
+		function fmtBucket(b) {
+			return '↑ %s / ↓ %s'.format(fmtBytes((b || {}).tx_bytes || 0), fmtBytes((b || {}).rx_bytes || 0));
+		}
+
+		function fmtMinute(v) {
+			var m = Math.min(Math.max(v || 0, 0), 1440);
+			return '%02d:%02d'.format(Math.floor(m / 60), m % 60);
+		}
 
 		var summary = E('table', { 'class': 'table' }, [
 			row(_('State'), stateCell),
@@ -72,6 +97,11 @@ return view.extend({
 			row(_('Live rates (self up/down, other up/down)'), ratesCell),
 			row(_('Current download source'), downCell),
 			row(_('Current upload source'), upCell),
+			row(_('Time window'), windowCell),
+			row(_('Today'), dayCell),
+			row(_('This week'), weekCell),
+			row(_('This month'), monthCell),
+			row(_('All time'), allTimeCell),
 			row(_('Totals'), totalsCell),
 			row(_('Last yield'), yieldCell),
 			row(_('Warnings'), warnCell)
@@ -102,6 +132,16 @@ return view.extend({
 						'%s (%.2f Mbps)'.format(s.streams.down.name, (s.streams.down.achieved_bps || 0) / 1e6) : '-';
 					upCell.textContent = s.streams && s.streams.up ?
 						'%s (%.2f Mbps)'.format(s.streams.up.name, (s.streams.up.achieved_bps || 0) / 1e6) : '-';
+					windowCell.textContent = (s.window && s.window.enabled) ?
+						'%s - %s (%s)'.format(fmtMinute(s.window.start), fmtMinute(s.window.end),
+							s.window.in_window ? _('inside') : _('outside')) :
+						_('around the clock');
+					dayCell.textContent = s.stats ? fmtBucket(s.stats.day) : '-';
+					weekCell.textContent = s.stats ?
+						fmtBucket(s.stats.week) + (s.stats.week.key ? ' (%s)'.format(s.stats.week.key) : '') : '-';
+					monthCell.textContent = s.stats ?
+						fmtBucket(s.stats.month) + (s.stats.month.key ? ' (%s)'.format(s.stats.month.key) : '') : '-';
+					allTimeCell.textContent = s.stats ? fmtBucket(s.stats.total) : '-';
 					var t = s.totals || {};
 					totalsCell.textContent = _('↑ %s / ↓ %s, %d sessions, %d yields').format(
 						'%.1f MiB'.format((t.tx_bytes || 0) / 1048576),
@@ -156,6 +196,27 @@ return view.extend({
 		o = s.option(form.Flag, 'enable_up', _('Enable upload'));
 		o.default = '1';
 		o.rmempty = false;
+
+		o = s.option(form.Flag, 'window_enabled', _('Enable time window'),
+			_('Only attempt keep-alive between the start and end minutes. ' +
+			  'The window may wrap midnight (22:00-06:00 = 1320-360); ' +
+			  'equal start and end mean around the clock.'));
+		o.default = '0';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'window_start', _('Window start (minutes since midnight)'),
+			_('0 = 00:00. Example: 1320 for 22:00.'));
+		o.datatype = 'uinteger';
+		o.default = '0';
+		o.rmempty = false;
+		o.depends('window_enabled', '1');
+
+		o = s.option(form.Value, 'window_end', _('Window end (minutes since midnight)'),
+			_('1440 = 24:00. Example: 360 for 06:00.'));
+		o.datatype = 'uinteger';
+		o.default = '1440';
+		o.rmempty = false;
+		o.depends('window_enabled', '1');
 
 		o = s.option(form.MultiValue, 'egress', _('Egress interfaces'),
 			_('Accounting and traffic generation follow these logical interfaces ' +

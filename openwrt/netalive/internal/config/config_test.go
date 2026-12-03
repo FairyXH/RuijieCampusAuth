@@ -102,6 +102,33 @@ func TestDefaults(t *testing.T) {
 	if len(cfg.Egress) != 1 || cfg.Egress[0] != "wan" {
 		t.Errorf("egress default = %v", cfg.Egress)
 	}
+	if cfg.WindowEnabled || cfg.WindowStart != 0 || cfg.WindowEnd != 1440 {
+		t.Errorf("window defaults = %+v", cfg)
+	}
+}
+
+func TestParseWindow(t *testing.T) {
+	cfg, err := Parse(`
+config netalive
+    option window_enabled '1'
+    option window_start '1320'
+    option window_end '360'
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.WindowEnabled || cfg.WindowStart != 1320 || cfg.WindowEnd != 360 {
+		t.Errorf("window = %+v", cfg)
+	}
+
+	// Out-of-range values clamp instead of poisoning the engine.
+	cfg, err = Parse("config netalive\n option window_start '-5'\n option window_end '9999'\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.WindowStart != 0 || cfg.WindowEnd != 1440 {
+		t.Errorf("clamped window = %d-%d", cfg.WindowStart, cfg.WindowEnd)
+	}
 }
 
 func TestCloneIsDeep(t *testing.T) {

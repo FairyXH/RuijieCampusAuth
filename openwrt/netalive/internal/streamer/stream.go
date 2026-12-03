@@ -157,8 +157,8 @@ func RunDownload(ctx context.Context, opts Options, report Reporter) error {
 	p := newPacer(opts.BytesPerSec)
 	buf := make([]byte, chunkSize)
 	var (
-		bytes     uint64
-		start     = time.Now()
+		bytes      uint64
+		start      = time.Now()
 		lastReport time.Time // zero: the first byte reports immediately
 	)
 	for {
@@ -358,7 +358,7 @@ func ResolvePublic(ctx context.Context, host string, servers []string) (string, 
 		resolver := &net.Resolver{
 			PreferGo: true,
 			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return newDialer(5 * time.Second).DialContext(ctx, network, server)
+				return newDialer(5*time.Second).DialContext(ctx, network, server)
 			},
 		}
 		addrs, err := resolver.LookupHost(ctx, host)
