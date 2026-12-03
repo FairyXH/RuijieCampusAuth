@@ -1146,3 +1146,23 @@ tail-compare.json、full-diff-report.json）。
   stopStreams 现在清空 streamStatus（yield 测试加了回归断言）。
 - **CPU 天花板备注**：40 Mbps 纯 HTTP ≈ 1.5-2 线程；HTTPS 源或 80 Mbps
   目标会明显吃满 MT7621。keep 建议留在这个量级以内。
+
+### 21.3 2026-12-03 夜：0.3.0（时间段生效 + 日/周/月/总流量统计）
+
+`2331aa8`，路由器已装 0.3.0（生产配置不变：enabled=1、idle=10、
+keep 40/40、无窗口，苹果 CDN 下行持续 40 Mbps）。
+
+- **时间段**：`window_enabled/start/end`（分钟数，跨午夜支持，起止
+  相等=全天）。窗口外新状态 `paused`，零流量零探测。实机验证：
+  窗口 1393-0013 时 self_rx 6 秒零字节；窗口盖住当前时刻后完整走
+  watch→probe→active 回到 40 Mbps。
+- **统计**：internal/stats 四桶（日/周/月/总），内存累积、日界滚动
+  （Snapshot 也滚，避免"今日"显示昨日数据）、30 分钟节流 + 关停原子
+  落盘 `/etc/netalive/stats.json`，重启回读验证通过（3.96 GiB 跨
+  重启保留）。CLI status 四行 + LuCI 面板四行。
+- **时区坑**：Go 静态二进制在无系统 zoneinfo 的 OpenWrt 上会退回
+  UTC——`TZ=Asia/Shanghai`（procd env）+ `_ "time/tzdata"` 导入
+  （照抄 ruijie-auth）双保险解决；CLI/LuCI 不自行判断时区，读
+  daemon 写的 `window.in_window`。
+- 遗留更新：40 Mbps 门槛下上行源（南京 2.1 Mbps）依旧被过滤（用户
+  已知情，三个选项待拍板）；多架构出包仍未做。

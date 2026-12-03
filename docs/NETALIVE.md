@@ -195,3 +195,25 @@ ssh root@10.0.1.1 'opkg install /tmp/netalive.ipk'
   络 57 节点中仅南京电信可用（2.10 Mbps 上行）。
 - **上行 E2E**：双方向同跑，自身 ↑ 1.00（南京节点，精确=keep_up）/
   ↓ 2.94 Mbps（苹果 CDN），内核 self 计数同步增长。
+
+## 时间段生效（0.3.0）
+
+```
+option window_enabled '1'
+option window_start '1320'   # 22:00（自午夜起分钟数）
+option window_end '360'      # 06:00；可跨午夜；start == end 表示全天
+```
+
+窗口外引擎进入 `paused`（时间段外暂停）状态：不探测、不产生流量，
+LuCI/CLI 状态显示当前"在内/在外"。窗口判断由 daemon 完成
+（procd 注入 `TZ=Asia/Shanghai` + 二进制内嵌 tzdata——OpenWrt 无系统
+zoneinfo，Go 静态二进制不带 tzdata 会退回 UTC，日界会差 8 小时），
+并写入 status.json 的 `window.in_window`，CLI/LuCI 只读不自行判断。
+
+## 流量统计（0.3.0）
+
+日/周/月/总四桶，按自然日（本地时区）、周一、自然月滚动；数据在
+内存累积，**最多每 30 分钟 + 关停时**原子写入 `/etc/netalive/stats.json`
+（闪存磨损可忽略；硬崩溃最多丢 30 分钟统计）。`netalive status` 与
+LuCI 基本设置页的状态面板均显示四行。统计自 0.3.0 起计，重启/升级
+保留。
