@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"netalive/internal/config"
@@ -19,7 +20,20 @@ import (
 // speedtest.cn-CN-ID, refreshed daily). Raw GitHub is unreachable from
 // many campus networks; the jsdelivr mirror works and serves the same
 // file, so it is the default.
-const DefaultCSV = "https://cdn.jsdelivr.net/gh/spiritLHLS/speedtest.cn-CN-ID@main/CN.csv"
+//
+// The aggregate CN.csv only carries a curated subset; merging it with
+// the per-carrier lists yields roughly twice as many upload endpoints,
+// which matters because upload sinks are scarce.
+var DefaultCSVs = []string{
+	mirror("CN.csv"),
+	mirror("telecom.csv"),
+	mirror("unicom.csv"),
+	mirror("mobile.csv"),
+}
+
+func mirror(name string) string {
+	return "https://cdn.jsdelivr.net/gh/spiritLHLS/speedtest.cn-CN-ID@main/" + name
+}
 
 // PublicDNS resolves node hostnames; campus resolvers commonly refuse
 // the jsinfo.net zone.
@@ -132,28 +146,29 @@ type Imported struct {
 
 // Options tune the import run.
 type Options struct {
-	CSVURL    string
+	// CSVURLs are the node lists to merge; empty means DefaultCSVs.
+	CSVURLs   []string
 	Direction string // "up" or "down"
-	Probe     int    // candidates to probe
+	Probe     int    // candidates to probe (0 = all)
 	Keep      int    // survivors to write
 	Seconds   int    // per-node sample seconds
 	// RateBps is the probe rate cap; 0 falls back to 2x the direction's
-	// keep rate from cfg.
-	RateBps float64
+	// keep rate from cfg, bounded so a large pool does not saturate the
+	// link during screening.
+	RateBps     float64
+	Concurrency int // parallel probes
 }
 
-// Import fetches the node pool, resolves candidates via public DNS,
-// probes them, and returns the best nodes ranked by achieved rate.
-// Candidates whose hostname does not resolve are skipped.
+// Import fetches the node pools, resolves candidates via public DNS,
+// probes them in parallel, and returns the best nodes ranked by
+// achieved rate. Candidates whose hostname does not resolve are
+// skipped.
 func Import(ctx context.Context, cfg config.Config, opts Options) ([]Imported, error) {
-	if opts.CSVURL == "" {
-		opts.CSVURL = DefaultCSV
+	if len(opts.CSVURLs) == 0 {
+		opts.CSVURLs = DefaultCSVs
 	}
 	if opts.Direction == "" {
 		opts.Direction = "up"
-	}
-	if opts.Probe <= 0 {
-		opts.Probe = 8
 	}
 	if opts.Keep <= 0 {
 		opts.Keep = 3
@@ -161,65 +176,119 @@ func Import(ctx context.Context, cfg config.Config, opts Options) ([]Imported, e
 	if opts.Seconds <= 0 {
 		opts.Seconds = 2
 	}
-
-	data, err := streamer.Fetch(ctx, opts.CSVURL, 1<<20)
-	if err != nil {
-		return nil, fmt.Errorf("拉取节点列表失败: %w", err)
+	if opts.Concurrency <= 0 {
+		opts.Concurrency = 6
 	}
-	pool, err := ParseCSV(data, opts.Direction)
-	if err != nil {
-		return nil, err
+
+	// Merge every list, deduplicating by upload/download URL: the
+	// aggregate CN.csv overlaps the per-carrier files.
+	var pool []Node
+	seen := map[string]bool{}
+	for _, listURL := range opts.CSVURLs {
+		if ctx.Err() != nil {
+			break
+		}
+		data, err := streamer.Fetch(ctx, listURL, 1<<20)
+		if err != nil {
+			continue // one dead mirror must not abort the merge
+		}
+		nodes, err := ParseCSV(data, opts.Direction)
+		if err != nil {
+			continue
+		}
+		for _, n := range nodes {
+			key := n.UploadURL
+			if opts.Direction == "down" {
+				key = n.DownloadURL
+			}
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			pool = append(pool, n)
+		}
 	}
 	if len(pool) == 0 {
-		return nil, fmt.Errorf("节点列表为空")
+		return nil, fmt.Errorf("节点列表为空或全部拉取失败")
 	}
 
 	rate := opts.RateBps
 	if rate <= 0 {
 		rate = cfg.KeepMbps(opts.Direction) * 2e6 / 8
+		if rate > 4e6/8 {
+			rate = 4e6 / 8 // screening needs liveness, not peak throughput
+		}
+		if rate < 256e3/8 {
+			rate = 256e3 / 8
+		}
 	}
 	probeOpts := probe.Options{
 		BytesPerSec: rate,
 		Duration:    time.Duration(opts.Seconds) * time.Second,
 		Stall:       6 * time.Second,
+		Concurrency: opts.Concurrency,
 	}
 
 	limit := opts.Probe
-	if limit > len(pool) {
+	if limit <= 0 || limit > len(pool) {
 		limit = len(pool)
 	}
 
+	// Resolve and rewrite in parallel: a few hundred candidates probed
+	// sequentially through public DNS would take minutes.
+	type resolved struct {
+		src  config.Source
+		node Node
+	}
+	resolvedCh := make([]*resolved, limit)
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, opts.Concurrency)
+	for i := 0; i < limit; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
+			node := pool[i]
+			target := node.UploadURL
+			if opts.Direction == "down" {
+				target = node.DownloadURL
+			}
+			ip, err := streamer.ResolvePublic(ctx, hostOnly(node.Host), PublicDNS)
+			if err != nil {
+				return
+			}
+			rewritten, err := RewriteURL(target, node.Host, ip)
+			if err != nil {
+				return
+			}
+			resolvedCh[i] = &resolved{
+				src:  config.Source{Name: node.Label(), URL: rewritten, Enabled: true},
+				node: node,
+			}
+		}(i)
+	}
+	wg.Wait()
+
 	var candidates []config.Source
 	nodesByURL := map[string]Node{}
-	for _, node := range pool[:limit] {
-		if ctx.Err() != nil {
-			break
-		}
-		target := node.UploadURL
-		if opts.Direction == "down" {
-			target = node.DownloadURL
-		}
-		ip, err := streamer.ResolvePublic(ctx, hostOnly(node.Host), PublicDNS)
-		if err != nil {
+	for _, r := range resolvedCh {
+		if r == nil {
 			continue
 		}
-		rewritten, err := RewriteURL(target, node.Host, ip)
-		if err != nil {
-			continue
-		}
-		candidates = append(candidates, config.Source{
-			Name:    node.Label(),
-			URL:     rewritten,
-			Enabled: true,
-		})
-		nodesByURL[rewritten] = node
+		candidates = append(candidates, r.src)
+		nodesByURL[r.src.URL] = r.node
 	}
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("没有可解析的节点")
 	}
 
 	results := probe.All(ctx, opts.Direction, candidates, probeOpts)
-	usable := probe.Usable(results, cfg.KeepMbps(opts.Direction)*1e6)
+	// Only drop dead sources: the keep rate is an upper bound.
+	usable := probe.Usable(results, cfg.ProbeMinMbps*1e6)
 	if len(usable) > opts.Keep {
 		usable = usable[:opts.Keep]
 	}

@@ -45,11 +45,12 @@ probe 选项:
   --json                              JSON 输出
 
 nodes 选项:
-  --csv URL                           节点池列表（默认 jsdelivr 的 CN.csv）
+  --csv URL[,URL...]                  节点池列表（留空=内置 CN+电信+联通+移动 合并）
   --direction down|up                 导入方向（默认 up）
-  --probe N                           探测候选数（默认 8）
-  --keep N                            写入条数（默认 3）
+  --probe N                           探测候选上限（0=全部）
+  --keep N                            写入条数（默认 5）
   --seconds N                         每节点采样秒数（默认 2）
+  --concurrency N                     并行探测数（默认 6）
   --dry                               只探测不写入
   --json                              JSON 输出
 `
@@ -301,11 +302,12 @@ func runInterfaces(args []string) {
 
 func runNodes(args []string) {
 	fs := flag.NewFlagSet("nodes", flag.ExitOnError)
-	csvURL := fs.String("csv", nodes.DefaultCSV, "节点池 CSV 地址")
+	csvURLs := fs.String("csv", "", "节点池 CSV（逗号分隔，留空=内置多表合并）")
 	direction := fs.String("direction", "up", "导入方向 down|up")
-	probeCount := fs.Int("probe", 8, "探测候选节点数")
-	keep := fs.Int("keep", 3, "写入的源数量")
+	probeCount := fs.Int("probe", 0, "探测候选上限（0=全部）")
+	keep := fs.Int("keep", 5, "写入的源数量")
 	seconds := fs.Int("seconds", 2, "每节点采样秒数")
+	concurrency := fs.Int("concurrency", 6, "并行探测数")
 	dry := fs.Bool("dry", false, "只探测不写入")
 	asJSON := fs.Bool("json", false, "JSON 输出")
 	_ = fs.Parse(args)
@@ -315,6 +317,13 @@ func runNodes(args []string) {
 		os.Exit(2)
 	}
 
+	var lists []string
+	for _, item := range strings.Split(*csvURLs, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			lists = append(lists, item)
+		}
+	}
+
 	cfg, err := config.Load(config.DefaultPath)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "读取配置失败: %v\n", err)
@@ -322,11 +331,12 @@ func runNodes(args []string) {
 	}
 
 	imported, err := nodes.Import(context.Background(), cfg, nodes.Options{
-		CSVURL:    *csvURL,
-		Direction: *direction,
-		Probe:     *probeCount,
-		Keep:      *keep,
-		Seconds:   *seconds,
+		CSVURLs:     lists,
+		Direction:   *direction,
+		Probe:       *probeCount,
+		Keep:        *keep,
+		Seconds:     *seconds,
+		Concurrency: *concurrency,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "导入失败: %v\n", err)

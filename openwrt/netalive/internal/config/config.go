@@ -40,12 +40,15 @@ type Config struct {
 	EnableDown bool
 	EnableUp   bool
 
-	// Time window: keep-alive is only attempted between WindowStart and
-	// WindowEnd (minutes since midnight). The window may wrap midnight
-	// (22:00-06:00 = 1320-360); start == end means around the clock.
+	// WindowEnabled gates keep-alive to a time window.
 	WindowEnabled bool
 	WindowStart   int
 	WindowEnd     int
+
+	// ProbeMinMbps is the dead-source floor applied after probing.
+	// It is deliberately low: keep_* is an upper bound, so a source
+	// that moves traffic below it is still useful.
+	ProbeMinMbps float64
 
 	// Egress entries are logical UCI interface names (wan, wwan, ...) or
 	// raw netdev names. The daemon resolves them to devices every cycle.
@@ -67,6 +70,7 @@ func Default() Config {
 		WindowEnabled: false,
 		WindowStart:   0,
 		WindowEnd:     1440,
+		ProbeMinMbps:  0.5,
 		Egress:        []string{"wan"},
 	}
 }
@@ -201,6 +205,8 @@ func applyGlobalOption(cfg *Config, key, value string) {
 		cfg.WindowStart = clampMinutes(intValue(value, cfg.WindowStart))
 	case "window_end":
 		cfg.WindowEnd = clampMinutes(intValue(value, cfg.WindowEnd))
+	case "probe_min":
+		cfg.ProbeMinMbps = floatValue(value, cfg.ProbeMinMbps)
 	case "egress":
 		// `option egress 'wan wwan'` and `list egress 'wwan'` both work.
 		for _, item := range strings.Fields(value) {

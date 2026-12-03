@@ -1205,3 +1205,24 @@ stub `view/form/fs/poll/uci/ui/E/_`，喂真实 status.json，断言每个 cell
 文本。结果：`na-state` 暂停态、`na-week` 20.78 GiB、`na-totals` 10 会话 4 让行
 全部正确，仅 `na-down/up/warn` 因暂停态无流、无告警而为 `-`。
 脚本在 `%TEMP%\panel_harness.js`（未入库）。这个手法可复用于任何 LuCI 视图。
+
+### 21.6 2026-12-04 01:30：netalive 0.4.0（上行源扩容 + 速率语义修正）
+
+用户要"更多上行源"，并明确：**keep 只是限速上限，跑不满只要不太离谱（如
+1 Mbps）就该用**。原实现要求"实测 ≥ keep"，keep 40/10 时几乎筛掉所有公共
+上行源——语义错了，已修。
+
+- `probe_min`（默认 0.5 Mbps）取代"≥ keep"作为死源门槛；keep 明确为上限。
+- `probe.All` 加并发池（Options.Concurrency）；engine 探测 4 并发、2s、
+  单源上限 10 Mbps（避免 keep 40 时 4×80 Mbps 打满链路）。
+- `nodes` 导入默认合并 CN/telecom/unicom/mobile 四表并去重，DNS 与探测都
+  并行（6），整池 ~30s；`--csv` 可传逗号分隔列表，`--probe 0` = 全量。
+- 本机实测 322 个 speedtest.cn 端点：**119 个接收 ≥1 MiB**（原 CN.csv 只挑出
+  1 个）。`http_code=000` 但 `size_upload>0` 属正常——这类服务器读完 body
+  才回包，长连接灌流正合适。
+- 路由器已写入 9 个上行源（南京 + 华数杭州/电信杭州/宁波/成都×2/重庆广电/
+  联通天津/北京），`sources_ok.up=9`。
+- VM 端到端验证（有外网）：keep=10 时华数节点跑满 10 Mbps；keep=50 时同一
+  节点以自身 29.5 Mbps 稳定跑、不轮换不让行 —— 证明"小于等于即可"。
+- 遗留：R3G 在 00:00-06:00 认证暂停段无外网，**校园线路上的 9 个源尚未实
+  测**；06:00 认证恢复后首次激活会自动探测排序，可用 `netalive nodes` 复挑。

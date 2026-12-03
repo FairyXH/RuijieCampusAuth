@@ -16,6 +16,7 @@ type Options struct {
 	BytesPerSec float64       // rate cap during probing (recommended 2x keep)
 	Duration    time.Duration // per-source sample window after the first byte
 	Stall       time.Duration // no-progress abort
+	Concurrency int           // parallel probes; <= 1 runs sequentially
 }
 
 // Result is the outcome of probing one source.
@@ -23,6 +24,7 @@ type Result struct {
 	Direction   string  `json:"direction"`
 	Name        string  `json:"name"`
 	URL         string  `json:"url"`
+	Method      string  `json:"method,omitempty"`
 	OK          bool    `json:"ok"`
 	AchievedBps float64 `json:"achieved_bps"`
 	Bytes       uint64  `json:"bytes"`
@@ -49,7 +51,7 @@ func (s *sampleReport) report(st streamer.Stats) {
 // One probes a single source: it streams for exactly the sample window
 // once data flows, then cancels mid-stream on purpose.
 func One(ctx context.Context, direction string, src config.Source, opts Options) Result {
-	res := Result{Direction: direction, Name: src.Name, URL: src.URL}
+	res := Result{Direction: direction, Name: src.Name, URL: src.URL, Method: src.Method}
 
 	// Outer bound: dial + sample + slack.
 	outerCtx, outerCancel := context.WithTimeout(ctx, opts.Duration+15*time.Second)
@@ -113,16 +115,40 @@ func One(ctx context.Context, direction string, src config.Source, opts Options)
 	return res
 }
 
-// All probes every enabled source of one direction and returns the
-// results sorted best-first, then the failures.
+// All probes the given sources and returns the results sorted
+// best-first, then the failures. With Concurrency > 1 the probes run in
+// a bounded worker pool, which keeps large candidate pools (the
+// speedtest.cn CSVs hold hundreds of endpoints) practical: a sequential
+// sweep at 2s per source would take minutes.
 func All(ctx context.Context, direction string, sources []config.Source, opts Options) []Result {
-	results := make([]Result, 0, len(sources))
-	for _, src := range sources {
-		if ctx.Err() != nil {
-			break
+	results := make([]Result, len(sources))
+
+	if opts.Concurrency <= 1 {
+		for i, src := range sources {
+			if ctx.Err() != nil {
+				break
+			}
+			results[i] = One(ctx, direction, src, opts)
 		}
-		results = append(results, One(ctx, direction, src, opts))
+	} else {
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, opts.Concurrency)
+		for i, src := range sources {
+			wg.Add(1)
+			go func(i int, src config.Source) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				if ctx.Err() != nil {
+					results[i] = Result{Direction: direction, Name: src.Name, URL: src.URL, Error: "cancelled"}
+					return
+				}
+				results[i] = One(ctx, direction, src, opts)
+			}(i, src)
+		}
+		wg.Wait()
 	}
+
 	sort.SliceStable(results, func(i, j int) bool {
 		if results[i].OK != results[j].OK {
 			return results[i].OK
@@ -133,7 +159,9 @@ func All(ctx context.Context, direction string, sources []config.Source, opts Op
 }
 
 // Usable returns the OK sources in ranked order, dropping any whose
-// achieved rate is below minBps (they cannot sustain the keep rate).
+// achieved rate is below minBps. minBps is a dead-source filter, not a
+// quality bar: the keep rate is an upper bound, so a slower source that
+// still moves traffic is worth keeping.
 func Usable(results []Result, minBps float64) []config.Source {
 	var out []config.Source
 	for _, r := range results {
@@ -143,6 +171,7 @@ func Usable(results []Result, minBps float64) []config.Source {
 		out = append(out, config.Source{
 			Name:    r.Name,
 			URL:     r.URL,
+			Method:  r.Method,
 			Enabled: true,
 		})
 	}

@@ -91,14 +91,22 @@ func realProbe(ctx context.Context, cfg config.Config, dirs []string) ProbeOutco
 			continue
 		}
 		keepBps := cfg.KeepMbps(dir) * 1e6
+		// Probe a little above the cap so ranking has headroom, but
+		// bound it: a 40 Mbps keep would otherwise probe at 80 Mbps per
+		// source, which the link cannot sustain in parallel.
+		probeBps := keepBps * 2
+		if probeBps > 10e6 {
+			probeBps = 10e6
+		}
 		opts := probe.Options{
-			BytesPerSec: keepBps * 2,
-			Duration:    3 * time.Second,
+			BytesPerSec: probeBps,
+			Duration:    2 * time.Second,
 			Stall:       6 * time.Second,
+			Concurrency: 4,
 		}
 		results := probe.All(ctx, dir, sources, opts)
-		// A source is usable when it can sustain the keep rate.
-		out.Usable[dir] = probe.Usable(results, keepBps)
+		// Only drop dead sources: keep_* is a ceiling, not a promise.
+		out.Usable[dir] = probe.Usable(results, cfg.ProbeMinMbps*1e6)
 	}
 	return out
 }
