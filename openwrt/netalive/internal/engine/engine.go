@@ -535,7 +535,9 @@ func (e *Engine) startActive(ctx context.Context, outcome ProbeOutcome) {
 	e.enter(StateActive, "开始保持活跃")
 }
 
-// stopStreams cancels and joins the runners.
+// stopStreams cancels and joins the runners. The per-direction stream
+// status is cleared so the status document never shows stale rates of
+// a session that is no longer running.
 func (e *Engine) stopStreams() {
 	if e.activeCtx == nil {
 		return
@@ -547,6 +549,7 @@ func (e *Engine) stopStreams() {
 		r.join(deadline)
 	}
 	e.runners = map[string]*dirRunner{}
+	e.streamStatus = map[string]statusfile.StreamStatus{}
 }
 
 func (e *Engine) yield(reason string) {

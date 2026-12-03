@@ -227,6 +227,10 @@ func TestYieldOnBusy(t *testing.T) {
 	if e.lastYield == nil || e.lastYield.Reason == "" {
 		t.Error("last yield not recorded")
 	}
+	// Yielded streams must not leave stale stream status behind.
+	if len(e.streamStatus) != 0 {
+		t.Errorf("stream status survived a yield: %v", e.streamStatus)
+	}
 }
 
 // TestNoOscillationFromSelfTraffic: self traffic alone must never trip
