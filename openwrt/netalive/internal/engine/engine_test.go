@@ -1,0 +1,380 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"netalive/internal/accounting"
+	"netalive/internal/config"
+	"netalive/internal/streamer"
+)
+
+// fakeReader serves scripted counter snapshots, one per Read call,
+// repeating the last one when the script is exhausted.
+type fakeReader struct {
+	counters []accounting.Counters
+	pos      int
+	fail     bool
+}
+
+func (f *fakeReader) Read() (accounting.Counters, error) {
+	if f.fail {
+		return accounting.Counters{}, errors.New("nft gone")
+	}
+	if len(f.counters) == 0 {
+		return accounting.Counters{}, nil
+	}
+	if f.pos >= len(f.counters) {
+		return f.counters[len(f.counters)-1], nil
+	}
+	c := f.counters[f.pos]
+	f.pos++
+	return c, nil
+}
+
+// fakeInstaller records calls.
+type fakeInstaller struct {
+	ensureCalls  int
+	syncCalls    int
+	destroyCalls int
+	lastEgress   []string
+}
+
+func (f *fakeInstaller) Ensure() error {
+	f.ensureCalls++
+	return nil
+}
+
+func (f *fakeInstaller) SyncEgress(d []string) error {
+	f.syncCalls++
+	f.lastEgress = d
+	return nil
+}
+
+func (f *fakeInstaller) Destroy() error {
+	f.destroyCalls++
+	return nil
+}
+
+// fakeStream blocks like a healthy stream until ctx ends, returns the
+// scripted errors first, and records every invocation.
+type fakeStream struct {
+	mu       sync.Mutex
+	calls    []string
+	nextErrs map[string][]error
+}
+
+func (f *fakeStream) call(ctx context.Context, direction string, src config.Source, keep float64, report streamer.Reporter) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, direction+":"+src.Name)
+	errs := f.nextErrs[src.Name]
+	var err error
+	if len(errs) > 0 {
+		err = errs[0]
+		f.nextErrs[src.Name] = errs[1:]
+	}
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	report(streamer.Stats{Direction: direction, Name: src.Name, AchievedBps: 1_000_000})
+	<-ctx.Done()
+	return nil
+}
+
+func (f *fakeStream) callsFor(name string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if len(c) > len(name)+1 && c[len(c)-len(name)-1] == ':' && c[len(c)-len(name):] == name {
+			n++
+		}
+	}
+	return n
+}
+
+// testEngine wires an engine with fakes, fast timing, and a temp config.
+func testEngine(t *testing.T, cfgText string, reader *fakeReader, installer *fakeInstaller, fs *fakeStream) (*Engine, context.Context) {
+	t.Helper()
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "netalive")
+	if err := os.WriteFile(cfgPath, []byte(cfgText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	e := New(cfgPath, filepath.Join(dir, "status.json"), discardLogger{})
+	e.dep = Deps{
+		Reader:    reader,
+		Installer: installer,
+		Resolve:   func([]string) []string { return []string{"eth0.2"} },
+		RunProbe: func(ctx context.Context, cfg config.Config, dirs []string) ProbeOutcome {
+			out := ProbeOutcome{Usable: map[string][]config.Source{}}
+			out.Usable[directionDown] = []config.Source{
+				{Name: "源A", URL: "http://a/", Enabled: true},
+				{Name: "源B", URL: "http://b/", Enabled: true},
+			}
+			return out
+		},
+		RunStream: fs.call,
+	}
+	e.Poll = time.Millisecond
+	e.IdleConfirm = 3
+	// Non-zero so cooldown/backoff states are observable before the
+	// next tick transitions out of them.
+	e.Cooldown = 50 * time.Millisecond
+	e.Backoff = 50 * time.Millisecond
+	e.Init()
+	return e, context.Background()
+}
+
+const testConfig = `
+config netalive
+    option enabled '1'
+    option idle '1'
+    option keep_down '2'
+    option keep_up '1'
+
+config downsource
+    option name '源A'
+    option url 'http://a/'
+    option enabled '1'
+
+config downsource
+    option name '源B'
+    option url 'http://b/'
+    option enabled '1'
+`
+
+type discardLogger struct{}
+
+func (discardLogger) Infof(string, ...interface{})  {}
+func (discardLogger) Warnf(string, ...interface{})  {}
+func (discardLogger) Errorf(string, ...interface{}) {}
+
+// drive ticks the engine n times, leaving the scheduler a breath for
+// the runner/probe goroutines between ticks.
+func drive(e *Engine, ctx context.Context, n int) {
+	for i := 0; i < n; i++ {
+		e.Tick(ctx)
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestIdleToActive: enabled → 3 quiet ticks → probing tick → active,
+// with one runner per usable direction and an egress sync.
+func TestIdleToActive(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	drive(e, ctx, 1)
+	if e.state != StateWatch {
+		t.Fatalf("after first tick state=%s, want watch", e.state)
+	}
+	drive(e, ctx, 3) // idleStreak reaches 3 → probing
+	if e.state != StateProbing {
+		t.Fatalf("state=%s, want probing", e.state)
+	}
+	drive(e, ctx, 1) // probe outcome consumed → active
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+	if fs.callsFor("源A") == 0 {
+		t.Error("runner never started")
+	}
+	if installer.syncCalls == 0 || installer.lastEgress[0] != "eth0.2" {
+		t.Errorf("egress sync = %v", installer.lastEgress)
+	}
+	if e.totals.sessions == 0 {
+		t.Error("sessions not counted")
+	}
+	e.stopStreams()
+}
+
+// TestYieldOnBusy: while active, a spike of other traffic cancels the
+// runners, counts a yield, and enters cooldown.
+func TestYieldOnBusy(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	drive(e, ctx, 5)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+
+	// Busy: other traffic jumps between polls → instant rate ≥ threshold.
+	reader.counters = []accounting.Counters{
+		{},
+		{OtherTx: 4_000_000}, // 32 Mbit in one tick interval
+	}
+	drive(e, ctx, 2)
+	if e.state != StateCooldown {
+		t.Fatalf("state=%s msg=%s, want cooldown", e.state, e.message)
+	}
+	if e.totals.yields != 1 {
+		t.Errorf("yields = %d", e.totals.yields)
+	}
+	if e.lastYield == nil || e.lastYield.Reason == "" {
+		t.Error("last yield not recorded")
+	}
+}
+
+// TestNoOscillationFromSelfTraffic: self traffic alone must never trip
+// the busy detector or leave active.
+func TestNoOscillationFromSelfTraffic(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	drive(e, ctx, 5)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+
+	// Self traffic keeps growing at a high rate; other stays zero.
+	for i := 1; i <= 20; i++ {
+		reader.counters = []accounting.Counters{{SelfTx: uint64(i) * 2_000_000, SelfRx: uint64(i) * 1_000_000}}
+		e.Tick(ctx)
+		if e.state != StateActive {
+			t.Fatalf("tick %d: self traffic changed state to %s (%s)", i, e.state, e.message)
+		}
+	}
+	e.stopStreams()
+}
+
+// TestRunnerRotatesAndBacksOff: per-source errors rotate through the
+// list; when every source fails once the runner goes dead and the
+// engine enters backoff.
+func TestRunnerRotatesAndBacksOff(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{
+		"源A": {errors.New("conn refused")},
+		"源B": {errors.New("reset")},
+	}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	drive(e, ctx, 5)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+	// One failing pass through the source list, then the runner dies.
+	drive(e, ctx, 3)
+	if e.state != StateBackoff {
+		t.Fatalf("state=%s msg=%s, want backoff", e.state, e.message)
+	}
+	if fs.callsFor("源A") < 1 || fs.callsFor("源B") < 1 {
+		fs.mu.Lock()
+		calls := append([]string(nil), fs.calls...)
+		fs.mu.Unlock()
+		t.Errorf("rotation incomplete: A=%d B=%d calls=%v", fs.callsFor("源A"), fs.callsFor("源B"), calls)
+	}
+}
+
+// TestDisabledHolds: enabled=0 never starts streams.
+func TestDisabledHolds(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, "config netalive\n option enabled '0'\n", reader, installer, fs)
+
+	drive(e, ctx, 10)
+	if e.state != StateDisabled {
+		t.Errorf("state = %s, want disabled", e.state)
+	}
+	if len(fs.calls) != 0 {
+		t.Error("streams started while disabled")
+	}
+}
+
+// TestAccountingFailureFailClosed: a counter read error stops streams
+// and enters the error state.
+func TestAccountingFailureFailClosed(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	drive(e, ctx, 5)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+	reader.fail = true
+	e.Tick(ctx)
+	if e.state != StateError {
+		t.Fatalf("state=%s msg=%s, want error", e.state, e.message)
+	}
+	if e.accountingOK {
+		t.Error("accountingOK should be false")
+	}
+}
+
+// TestEgressSync: device changes propagate to the nft set.
+func TestEgressSync(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+	e.dep.Resolve = func([]string) []string { return []string{"usb0"} }
+
+	e.Tick(ctx)
+	if len(installer.lastEgress) != 1 || installer.lastEgress[0] != "usb0" {
+		t.Errorf("egress sync = %v", installer.lastEgress)
+	}
+	_ = ctx
+}
+
+// TestNoEgress: an empty device list parks the engine instead of
+// generating unmeasurable traffic.
+func TestNoEgress(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+	e.dep.Resolve = func([]string) []string { return nil }
+
+	drive(e, ctx, 6)
+	if e.state != StateNoEgress {
+		t.Fatalf("state=%s, want noegress", e.state)
+	}
+	if len(fs.calls) != 0 {
+		t.Error("streams started without egress")
+	}
+}
+
+// TestConfigReloadStopsStreams: a config change while active tears the
+// streams down and returns to watch.
+func TestConfigReloadStopsStreams(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+
+	drive(e, ctx, 5)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+	time.Sleep(2 * time.Millisecond) // ensure mtime differs
+	newCfg := "config netalive\n option enabled '1'\n option idle '9'\n" + testConfig[strings.Index(testConfig, "config downsource"):]
+	if err := os.WriteFile(e.cfgPath, []byte(newCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.Tick(ctx)
+	if e.state != StateWatch {
+		t.Fatalf("state=%s, want watch after reload", e.state)
+	}
+	if len(e.runners) != 0 {
+		t.Error("runners survived a config reload")
+	}
+}

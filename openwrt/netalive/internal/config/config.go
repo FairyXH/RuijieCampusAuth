@@ -1,0 +1,253 @@
+package config
+
+import (
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// DefaultPath is the OpenWrt UCI configuration file.
+const DefaultPath = "/etc/config/netalive"
+
+// Source is one UCI `config downsource` / `config upsource` section.
+// Upload sources need an endpoint that swallows a long chunked POST;
+// download sources are plain GET targets whose body is discarded.
+type Source struct {
+	Section string
+	Name    string
+	URL     string
+	// Method overrides the HTTP verb for upload sources (default POST).
+	// Not exposed in LuCI; escape hatch for odd servers only.
+	Method  string
+	Enabled bool
+}
+
+// Config is the daemon configuration read from UCI.
+type Config struct {
+	Enabled bool
+
+	// IdleMbps is the busy threshold: when combined non-self egress
+	// traffic (tx+rx) stays below it, the network counts as idle.
+	IdleMbps float64
+
+	// KeepDownMbps / KeepUpMbps are the hard rate caps applied while
+	// keep-alive traffic runs.
+	KeepDownMbps float64
+	KeepUpMbps   float64
+
+	EnableDown bool
+	EnableUp   bool
+
+	// Egress entries are logical UCI interface names (wan, wwan, ...) or
+	// raw netdev names. The daemon resolves them to devices every cycle.
+	Egress []string
+
+	DownSources []Source
+	UpSources   []Source
+}
+
+// Default returns the shipped defaults.
+func Default() Config {
+	return Config{
+		Enabled:      false,
+		IdleMbps:     1,
+		KeepDownMbps: 2,
+		KeepUpMbps:   1,
+		EnableDown:   true,
+		EnableUp:     true,
+		Egress:       []string{"wan"},
+	}
+}
+
+// Load reads and parses the UCI file. A missing file yields defaults.
+func Load(path string) (Config, error) {
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return Default(), nil
+	}
+	if err != nil {
+		return Default(), err
+	}
+	return Parse(string(data))
+}
+
+// Parse parses the subset of UCI used by this package, in the same
+// line-oriented style as ruijie-auth's config parser.
+func Parse(data string) (Config, error) {
+	cfg := Default()
+	cfg.Egress = nil
+	global := false
+	var current *Source
+
+	for _, raw := range strings.Split(data, "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "config":
+			typ := fields[1]
+			name := ""
+			if len(fields) > 2 {
+				name = unquote(strings.Join(fields[2:], " "))
+			}
+			global = false
+			current = nil
+			switch typ {
+			case "netalive":
+				global = true
+			case "downsource", "upsource":
+				target := &cfg.DownSources
+				if typ == "upsource" {
+					target = &cfg.UpSources
+				}
+				*target = append(*target, Source{Section: name, Enabled: true})
+				current = &(*target)[len(*target)-1]
+			}
+		case "option", "list":
+			key := fields[1]
+			value := ""
+			if len(fields) > 2 {
+				value = unquote(strings.Join(fields[2:], " "))
+			}
+			if current != nil {
+				applySourceOption(current, key, value)
+			} else if global {
+				applyGlobalOption(&cfg, key, value)
+			}
+		}
+	}
+
+	if len(cfg.Egress) == 0 {
+		cfg.Egress = []string{"wan"}
+	}
+	return cfg, nil
+}
+
+// EnabledSources returns the enabled sources of one direction, sorted by
+// UCI order (which is the user's priority order).
+func (c Config) EnabledSources(direction string) []Source {
+	sources := c.DownSources
+	if direction == "up" {
+		sources = c.UpSources
+	}
+	out := make([]Source, 0, len(sources))
+	for _, s := range sources {
+		if s.Enabled {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// Clone returns a deep copy, used when the daemon hot-reloads config.
+func (c Config) Clone() Config {
+	out := c
+	out.Egress = append([]string(nil), c.Egress...)
+	out.DownSources = append([]Source(nil), c.DownSources...)
+	out.UpSources = append([]Source(nil), c.UpSources...)
+	return out
+}
+
+// DirectionEnabled reports whether a direction is switched on in config.
+func (c Config) DirectionEnabled(direction string) bool {
+	if direction == "up" {
+		return c.EnableUp
+	}
+	return c.EnableDown
+}
+
+// KeepMbps returns the keep-alive rate cap of a direction in Mbps.
+func (c Config) KeepMbps(direction string) float64 {
+	if direction == "up" {
+		return c.KeepUpMbps
+	}
+	return c.KeepDownMbps
+}
+
+func applyGlobalOption(cfg *Config, key, value string) {
+	switch key {
+	case "enabled":
+		cfg.Enabled = boolValue(value)
+	case "idle":
+		cfg.IdleMbps = floatValue(value, cfg.IdleMbps)
+	case "keep_down":
+		cfg.KeepDownMbps = floatValue(value, cfg.KeepDownMbps)
+	case "keep_up":
+		cfg.KeepUpMbps = floatValue(value, cfg.KeepUpMbps)
+	case "enable_down":
+		cfg.EnableDown = boolValue(value)
+	case "enable_up":
+		cfg.EnableUp = boolValue(value)
+	case "egress":
+		// `option egress 'wan wwan'` and `list egress 'wwan'` both work.
+		for _, item := range strings.Fields(value) {
+			if item != "" {
+				cfg.Egress = append(cfg.Egress, item)
+			}
+		}
+	}
+}
+
+func applySourceOption(s *Source, key, value string) {
+	switch key {
+	case "name":
+		s.Name = value
+	case "url":
+		s.URL = value
+	case "method":
+		s.Method = strings.ToUpper(strings.TrimSpace(value))
+	case "enabled":
+		s.Enabled = boolValue(value)
+	}
+}
+
+// Mtime returns the config file modification time for hot-reload checks.
+func Mtime(path string) (int64, bool) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, false
+	}
+	return info.ModTime().UnixNano(), true
+}
+
+// SortSourcesByName orders sources lexically, for stable status output.
+func SortSourcesByName(sources []Source) {
+	sort.Slice(sources, func(i, j int) bool {
+		return sources[i].Name < sources[j].Name
+	})
+}
+
+func unquote(value string) string {
+	value = strings.TrimSpace(value)
+	if len(value) >= 2 {
+		if (value[0] == '\'' && value[len(value)-1] == '\'') ||
+			(value[0] == '"' && value[len(value)-1] == '"') {
+			value = value[1 : len(value)-1]
+		}
+	}
+	value = strings.ReplaceAll(value, `'\''`, `'`)
+	return value
+}
+
+func boolValue(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func floatValue(value string, fallback float64) float64 {
+	parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil {
+		return fallback
+	}
+	return parsed
+}

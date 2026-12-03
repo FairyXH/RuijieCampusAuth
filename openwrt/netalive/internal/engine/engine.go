@@ -1,0 +1,642 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"netalive/internal/accounting"
+	"netalive/internal/config"
+	"netalive/internal/netdev"
+	"netalive/internal/probe"
+	"netalive/internal/statusfile"
+	"netalive/internal/streamer"
+	"netalive/internal/version"
+)
+
+// States of the keep-alive state machine.
+const (
+	StateDisabled = "disabled"
+	StateWatch    = "watch"
+	StateProbing  = "probing"
+	StateActive   = "active"
+	StateCooldown = "cooldown"
+	StateBackoff  = "backoff"
+	StateNoEgress = "noegress"
+	StateError    = "error"
+)
+
+const (
+	directionDown = "down"
+	directionUp   = "up"
+)
+
+// CounterReader reads the accounting counters.
+type CounterReader interface {
+	Read() (accounting.Counters, error)
+}
+
+// AccountInstaller manages the nft table.
+type AccountInstaller interface {
+	Ensure() error
+	SyncEgress(devices []string) error
+	Destroy() error
+}
+
+// ProbeOutcome carries the usable sources per direction after probing.
+type ProbeOutcome struct {
+	Usable map[string][]config.Source
+}
+
+// Deps bundles the injectable operations (real ones touch nft/ubus/the
+// network; tests supply fakes).
+type Deps struct {
+	Reader    CounterReader
+	Installer AccountInstaller
+	Resolve   func(entries []string) []string
+	RunProbe  func(ctx context.Context, cfg config.Config, dirs []string) ProbeOutcome
+	RunStream func(ctx context.Context, direction string, src config.Source, keepBytesPerSec float64, report streamer.Reporter) error
+}
+
+// realDeps returns the production dependencies.
+func realDeps() Deps {
+	return Deps{
+		Reader:    readerFunc(accounting.Read),
+		Installer: &nftInstaller{},
+		Resolve:   netdev.Resolve,
+		RunProbe:  realProbe,
+		RunStream: realStream,
+	}
+}
+
+type readerFunc func() (accounting.Counters, error)
+
+func (f readerFunc) Read() (accounting.Counters, error) { return f() }
+
+type nftInstaller struct{}
+
+func (nftInstaller) Ensure() error               { return accounting.Ensure() }
+func (nftInstaller) SyncEgress(d []string) error { return accounting.SyncEgress(d) }
+func (nftInstaller) Destroy() error              { return accounting.Destroy() }
+
+func realProbe(ctx context.Context, cfg config.Config, dirs []string) ProbeOutcome {
+	out := ProbeOutcome{Usable: map[string][]config.Source{}}
+	for _, dir := range dirs {
+		sources := cfg.EnabledSources(dir)
+		if len(sources) == 0 {
+			continue
+		}
+		keepBps := cfg.KeepMbps(dir) * 1e6
+		opts := probe.Options{
+			BytesPerSec: keepBps * 2,
+			Duration:    3 * time.Second,
+			Stall:       6 * time.Second,
+		}
+		results := probe.All(ctx, dir, sources, opts)
+		// A source is usable when it can sustain the keep rate.
+		out.Usable[dir] = probe.Usable(results, keepBps)
+	}
+	return out
+}
+
+func realStream(ctx context.Context, direction string, src config.Source, keepBytesPerSec float64, report streamer.Reporter) error {
+	opts := streamer.Options{
+		Direction:   direction,
+		Name:        src.Name,
+		URL:         src.URL,
+		Method:      src.Method,
+		BytesPerSec: keepBytesPerSec,
+	}
+	if direction == directionUp {
+		return streamer.RunUpload(ctx, opts, defaultBlockSource(ctx), report)
+	}
+	return streamer.RunDownload(ctx, opts, report)
+}
+
+// defaultBlockSource builds the shared random upload block.
+func defaultBlockSource(ctx context.Context) *streamer.BlockSource {
+	return streamer.NewBlockSource(ctx, 4*1024*1024, 60*time.Second)
+}
+
+// Engine is the keep-alive control loop. All fields are owned by the
+// goroutine calling Run (or the test driving Tick).
+type Engine struct {
+	cfgPath    string
+	statusPath string
+	dep        Deps
+	log        Logger
+
+	// Timing knobs, shrinkable in tests.
+	Poll        time.Duration
+	IdleConfirm int
+	Cooldown    time.Duration
+	Backoff     time.Duration
+
+	cfg        config.Config
+	cfgMtime   int64
+	window     *accounting.Window
+	lastCount  accounting.Counters
+	egress     []string
+	egressSync string
+
+	state      string
+	stateUntil time.Time
+	idleStreak int
+	message    string
+
+	activeCtx    context.CancelFunc
+	runners      map[string]*dirRunner
+	streamStatus map[string]statusfile.StreamStatus
+
+	probeCtx context.CancelFunc
+	probeCh  chan ProbeOutcome
+
+	totals struct {
+		tx, rx, sessions, yields uint64
+	}
+	lastYield *statusfile.Yield
+
+	accountingOK   bool
+	flowOffloading bool
+	errRetry       time.Time
+}
+
+// Logger is the minimal logging interface.
+type Logger interface {
+	Infof(format string, args ...interface{})
+	Warnf(format string, args ...interface{})
+	Errorf(format string, args ...interface{})
+}
+
+// StdLogger writes to stdout for procd/logd.
+type StdLogger struct{}
+
+func (StdLogger) Infof(format string, args ...interface{}) {
+	fmt.Printf("[info] "+format+"\n", args...)
+}
+func (StdLogger) Warnf(format string, args ...interface{}) {
+	fmt.Printf("[warn] "+format+"\n", args...)
+}
+func (StdLogger) Errorf(format string, args ...interface{}) {
+	fmt.Printf("[err] "+format+"\n", args...)
+}
+
+// New builds an engine with production dependencies.
+func New(cfgPath, statusPath string, log Logger) *Engine {
+	return &Engine{
+		cfgPath:      cfgPath,
+		statusPath:   statusPath,
+		dep:          realDeps(),
+		log:          log,
+		Poll:         2 * time.Second,
+		IdleConfirm:  3,
+		Cooldown:     5 * time.Second,
+		Backoff:      60 * time.Second,
+		window:       accounting.NewWindow(4),
+		runners:      map[string]*dirRunner{},
+		streamStatus: map[string]statusfile.StreamStatus{},
+		state:        StateDisabled,
+	}
+}
+
+// Init loads config and installs the accounting table. Run calls it
+// once before the tick loop; tests may call it directly.
+func (e *Engine) Init() {
+	cfg, err := config.Load(e.cfgPath)
+	if err != nil {
+		e.log.Warnf("读取配置失败: %v，使用默认值", err)
+	}
+	e.cfg = cfg
+	e.cfgMtime, _ = config.Mtime(e.cfgPath)
+	e.flowOffloading = detectFlowOffloading()
+	if e.flowOffloading {
+		e.log.Warnf("firewall flow_offloading 已开启：转发流量将绕过 netfilter，other 统计会偏低")
+	}
+	if err := e.dep.Installer.Ensure(); err != nil {
+		e.state = StateError
+		e.message = fmt.Sprintf("初始化 nft 计数表失败: %v", err)
+		e.log.Errorf("%s", e.message)
+		return
+	}
+	e.accountingOK = true
+}
+
+// Run drives the loop until ctx is done, cleaning up on exit.
+func (e *Engine) Run(ctx context.Context) error {
+	e.Init()
+	defer e.shutdown()
+
+	ticker := time.NewTicker(e.Poll)
+	defer ticker.Stop()
+	e.Tick(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			e.Tick(ctx)
+		}
+	}
+}
+
+func (e *Engine) shutdown() {
+	e.stopStreams()
+	e.abortProbe()
+	_ = e.dep.Installer.Destroy()
+	e.log.Infof("netalive 已停止，计数表已清理")
+}
+
+// Tick runs one poll cycle: config reload, egress sync, counter read,
+// state machine step, status write. Exported for deterministic tests.
+func (e *Engine) Tick(ctx context.Context) {
+	e.reloadConfig()
+	e.syncEgress()
+	e.readCounters()
+	e.step(ctx)
+	e.writeStatus()
+}
+
+// reloadConfig hot-reloads UCI changes.
+func (e *Engine) reloadConfig() {
+	mtime, ok := config.Mtime(e.cfgPath)
+	if !ok || mtime == e.cfgMtime {
+		return
+	}
+	e.cfgMtime = mtime
+	cfg, err := config.Load(e.cfgPath)
+	if err != nil {
+		e.log.Warnf("重载配置失败: %v，保留旧配置", err)
+		return
+	}
+	e.cfg = cfg
+	e.flowOffloading = detectFlowOffloading()
+	e.stopStreams()
+	e.abortProbe()
+	e.state = StateWatch
+	e.idleStreak = 0
+	e.message = "配置已重载"
+	e.log.Infof("配置已重载 (enabled=%v idle=%.1fMbps keep↓%.1f keep↑%.1f)",
+		cfg.Enabled, cfg.IdleMbps, cfg.KeepDownMbps, cfg.KeepUpMbps)
+}
+
+// syncEgress resolves and updates the egress device set.
+func (e *Engine) syncEgress() {
+	devices := e.dep.Resolve(e.cfg.Egress)
+	key := fmt.Sprintf("%v", devices)
+	e.egress = devices
+	if e.accountingOK && key != e.egressSync {
+		if err := e.dep.Installer.SyncEgress(devices); err != nil {
+			e.log.Warnf("同步出口设备失败: %v", err)
+			return
+		}
+	}
+	e.egressSync = key
+}
+
+// readCounters polls the counters and maintains the window and totals.
+func (e *Engine) readCounters() {
+	if !e.accountingOK {
+		return
+	}
+	counters, err := e.dep.Reader.Read()
+	if err != nil {
+		e.log.Errorf("读取计数器失败: %v —— 停止流量并进入错误态", err)
+		e.stopStreams()
+		e.state = StateError
+		e.message = fmt.Sprintf("读取计数器失败: %v", err)
+		e.accountingOK = false
+		e.errRetry = time.Now().Add(10 * time.Second)
+		return
+	}
+	if counters.SelfTx >= e.lastCount.SelfTx {
+		e.totals.tx += counters.SelfTx - e.lastCount.SelfTx
+	}
+	if counters.SelfRx >= e.lastCount.SelfRx {
+		e.totals.rx += counters.SelfRx - e.lastCount.SelfRx
+	}
+	e.lastCount = counters
+	e.window.Push(time.Now(), counters)
+}
+
+// enabledDirs returns the directions switched on in config.
+func (e *Engine) enabledDirs() []string {
+	var dirs []string
+	if e.cfg.EnableDown {
+		dirs = append(dirs, directionDown)
+	}
+	if e.cfg.EnableUp {
+		dirs = append(dirs, directionUp)
+	}
+	return dirs
+}
+
+// idleBps is the busy threshold in bits per second.
+func (e *Engine) idleBps() float64 {
+	return e.cfg.IdleMbps * 1e6
+}
+
+// step advances the state machine.
+func (e *Engine) step(ctx context.Context) {
+	switch e.state {
+	case StateDisabled:
+		if e.cfg.Enabled {
+			e.enter(StateWatch, "已启用，等待空闲")
+		} else {
+			e.message = "未启用"
+		}
+
+	case StateWatch:
+		if !e.cfg.Enabled {
+			e.enter(StateDisabled, "未启用")
+			return
+		}
+		if len(e.egress) == 0 {
+			e.enter(StateNoEgress, "出口接口不存在，等待接口上线")
+			return
+		}
+		dirs := e.enabledDirs()
+		if len(dirs) == 0 {
+			e.message = "上行与下行开关均已关闭"
+			return
+		}
+		var missing []string
+		for _, dir := range dirs {
+			if len(e.cfg.EnabledSources(dir)) == 0 {
+				missing = append(missing, dir)
+			}
+		}
+		if len(missing) == len(dirs) {
+			e.message = "没有可用的测速源"
+			e.idleStreak = 0
+			return
+		}
+		if e.window.OtherCombined() < e.idleBps() {
+			e.idleStreak++
+		} else {
+			e.idleStreak = 0
+		}
+		e.message = fmt.Sprintf("监测中（空闲连续 %d/%d，其他流量 %.2f Mbps）",
+			e.idleStreak, e.IdleConfirm, e.window.OtherCombined()/1e6)
+		if e.idleStreak >= e.IdleConfirm {
+			e.startProbe(ctx)
+		}
+
+	case StateNoEgress:
+		if !e.cfg.Enabled {
+			e.enter(StateDisabled, "未启用")
+			return
+		}
+		if len(e.egress) > 0 {
+			e.enter(StateWatch, "出口接口恢复")
+		}
+
+	case StateProbing:
+		if !e.cfg.Enabled {
+			e.abortProbe()
+			e.enter(StateDisabled, "未启用")
+			return
+		}
+		if e.window.OtherCombined() >= e.idleBps() {
+			e.abortProbe()
+			e.yield("探测期间出现其他流量")
+			return
+		}
+		select {
+		case outcome := <-e.probeCh:
+			e.probeCh = nil
+			e.probeCtx = nil
+			usable := 0
+			for _, list := range outcome.Usable {
+				usable += len(list)
+			}
+			if usable == 0 {
+				e.enter(StateBackoff, "全部测速源不可用，退避后重试")
+				return
+			}
+			e.startActive(ctx, outcome)
+		default:
+		}
+
+	case StateActive:
+		if !e.cfg.Enabled {
+			e.stopStreams()
+			e.enter(StateDisabled, "未启用")
+			return
+		}
+		if e.window.OtherInstant() >= e.idleBps() {
+			e.stopStreams()
+			e.yield("其他设备流量超过空闲下限")
+			return
+		}
+		var dead []string
+		for dir, r := range e.runners {
+			if r.dead() {
+				dead = append(dead, dir)
+			}
+		}
+		if len(dead) > 0 {
+			e.stopStreams()
+			e.enter(StateBackoff, "测速源已耗尽（"+strings.Join(dead, ",")+"），退避后重试")
+			return
+		}
+		e.collectStreamStats()
+		e.message = fmt.Sprintf("保持中（其他流量 %.2f Mbps / 下限 %.1f）",
+			e.window.OtherInstant()/1e6, e.cfg.IdleMbps)
+
+	case StateCooldown:
+		if time.Now().After(e.stateUntil) {
+			e.enter(StateWatch, "冷却结束，继续监测")
+		}
+
+	case StateBackoff:
+		if time.Now().After(e.stateUntil) {
+			e.enter(StateWatch, "退避结束，重新探测")
+		}
+
+	case StateError:
+		if !e.accountingOK && time.Now().After(e.errRetry) {
+			if err := e.dep.Installer.Ensure(); err != nil {
+				e.message = fmt.Sprintf("初始化 nft 计数表失败: %v", err)
+				e.errRetry = time.Now().Add(10 * time.Second)
+				return
+			}
+			e.accountingOK = true
+			e.lastCount = accounting.Counters{}
+			e.window = accounting.NewWindow(4)
+			e.enter(StateWatch, "计数表恢复")
+		}
+	}
+}
+
+func (e *Engine) enter(state, message string) {
+	if e.state != state {
+		e.log.Infof("状态 %s → %s：%s", e.state, state, message)
+	}
+	e.state = state
+	e.message = message
+	e.stateUntil = time.Now().Add(e.Cooldown)
+	if state == StateBackoff {
+		e.stateUntil = time.Now().Add(e.Backoff)
+	}
+	if state == StateWatch {
+		e.idleStreak = 0
+	}
+}
+
+// startProbe launches the probe goroutine.
+func (e *Engine) startProbe(ctx context.Context) {
+	dirs := e.enabledDirs()
+	probeCtx, cancel := context.WithCancel(ctx)
+	e.probeCtx = cancel
+	ch := make(chan ProbeOutcome, 1)
+	e.probeCh = ch
+	cfg := e.cfg
+	runProbe := e.dep.RunProbe
+	go func() {
+		outcome := runProbe(probeCtx, cfg, dirs)
+		select {
+		case ch <- outcome:
+		default:
+		}
+	}()
+	e.enter(StateProbing, "探测测速源…")
+}
+
+func (e *Engine) abortProbe() {
+	if e.probeCtx != nil {
+		e.probeCtx()
+		e.probeCtx = nil
+	}
+	e.probeCh = nil
+}
+
+// startActive launches one runner per direction with usable sources.
+func (e *Engine) startActive(ctx context.Context, outcome ProbeOutcome) {
+	activeCtx, cancel := context.WithCancel(ctx)
+	e.activeCtx = cancel
+	cfg := e.cfg
+	for dir, sources := range outcome.Usable {
+		if len(sources) == 0 || !cfg.DirectionEnabled(dir) {
+			continue
+		}
+		r := newDirRunner(dir, sources, cfg.KeepMbps(dir)*1e6/8, e.dep.RunStream, e.log)
+		e.runners[dir] = r
+		go r.run(activeCtx)
+		e.totals.sessions++
+	}
+	if len(e.runners) == 0 {
+		cancel()
+		e.enter(StateBackoff, "没有可用方向的测速源")
+		return
+	}
+	e.enter(StateActive, "开始保持活跃")
+}
+
+// stopStreams cancels and joins the runners.
+func (e *Engine) stopStreams() {
+	if e.activeCtx == nil {
+		return
+	}
+	e.activeCtx()
+	e.activeCtx = nil
+	deadline := time.Now().Add(3 * time.Second)
+	for _, r := range e.runners {
+		r.join(deadline)
+	}
+	e.runners = map[string]*dirRunner{}
+}
+
+func (e *Engine) yield(reason string) {
+	e.totals.yields++
+	e.lastYield = &statusfile.Yield{
+		Time:   time.Now().Format("2006-01-02 15:04:05"),
+		Reason: reason,
+	}
+	e.enter(StateCooldown, "已让行："+reason)
+	e.log.Infof("让行：%s", reason)
+}
+
+// collectStreamStats snapshots runner progress for the status document.
+func (e *Engine) collectStreamStats() {
+	for dir, r := range e.runners {
+		name, url, bps := r.progress()
+		e.streamStatus[dir] = statusfile.StreamStatus{Name: name, URL: url, AchievedBps: bps}
+	}
+}
+
+// writeStatus serializes the current state.
+func (e *Engine) writeStatus() {
+	selfTx, selfRx, otherTx, otherRx := e.window.Rates()
+	snap := &statusfile.Snapshot{
+		Version:          version.Version,
+		State:            e.state,
+		Message:          e.message,
+		Enabled:          e.cfg.Enabled,
+		Egress:           e.egress,
+		OtherCombinedBps: e.window.OtherCombined(),
+		IdleThresholdBps: e.idleBps(),
+		KeepDownBps:      e.cfg.KeepDownMbps * 1e6,
+		KeepUpBps:        e.cfg.KeepUpMbps * 1e6,
+		Rates: statusfile.Rates{
+			SelfTx: selfTx, SelfRx: selfRx,
+			OtherTx: otherTx, OtherRx: otherRx,
+		},
+		Streams:        e.snapshotStreams(),
+		SourcesOk:      e.sourcesOk(),
+		LastYield:      e.lastYield,
+		AccountingOK:   e.accountingOK,
+		FlowOffloading: e.flowOffloading,
+	}
+	snap.Totals.TxBytes = e.totals.tx
+	snap.Totals.RxBytes = e.totals.rx
+	snap.Totals.Sessions = e.totals.sessions
+	snap.Totals.Yields = e.totals.yields
+	if err := statusfile.Write(e.statusPath, snap); err != nil {
+		e.log.Warnf("写状态文件失败: %v", err)
+	}
+}
+
+func (e *Engine) snapshotStreams() map[string]statusfile.StreamStatus {
+	out := map[string]statusfile.StreamStatus{}
+	for dir, s := range e.streamStatus {
+		out[dir] = s
+	}
+	return out
+}
+
+func (e *Engine) sourcesOk() map[string]int {
+	return map[string]int{
+		directionDown: len(e.cfg.EnabledSources(directionDown)),
+		directionUp:   len(e.cfg.EnabledSources(directionUp)),
+	}
+}
+
+// detectFlowOffloading checks whether firewall offloading would bypass
+// the postrouting accounting hooks.
+func detectFlowOffloading() bool {
+	data, err := os.ReadFile("/etc/config/firewall")
+	if err != nil {
+		return false
+	}
+	inDefaults := false
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "config") {
+			inDefaults = strings.Contains(line, "defaults")
+			continue
+		}
+		if inDefaults && strings.HasPrefix(line, "option") {
+			if strings.Contains(line, "flow_offloading") &&
+				(strings.Contains(line, "'1'") || strings.Contains(line, `"1"`)) {
+				return true
+			}
+		}
+	}
+	return false
+}
