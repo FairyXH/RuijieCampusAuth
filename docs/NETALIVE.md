@@ -205,7 +205,22 @@ option window_end '360'      # 06:00；可跨午夜；start == end 表示全天
 ```
 
 窗口外引擎进入 `paused`（时间段外暂停）状态：不探测、不产生流量，
-LuCI/CLI 状态显示当前"在内/在外"。窗口判断由 daemon 完成
+LuCI/CLI 状态显示当前"在内/在外"（时间以 HH:MM 显示）。
+
+### 与认证器暂停时段互补
+
+锐捷认证器有"认证关闭时段"（`/etc/config/ruijie-auth` 的
+`quiet_window/quiet_start/quiet_end`，当前 00:00-06:00）。netalive 应
+只在该时段之外保持活跃，否则等于给一条认证已停的链路刷无意义流量。
+一条命令自动取互补：
+
+```sh
+netalive window --from-auth      # 认证器 00:00-06:00 → netalive 06:00-24:00
+netalive window --start 420 --end 1380   # 或手工指定
+netalive window --disable        # 不需要限制时
+```
+
+认证器暂停时段改了，重跑 `--from-auth` 即可，不必手算分钟。窗口判断由 daemon 完成
 （procd 注入 `TZ=Asia/Shanghai` + 二进制内嵌 tzdata——OpenWrt 无系统
 zoneinfo，Go 静态二进制不带 tzdata 会退回 UTC，日界会差 8 小时），
 并写入 status.json 的 `window.in_window`，CLI/LuCI 只读不自行判断。

@@ -1166,3 +1166,23 @@ keep 40/40、无窗口，苹果 CDN 下行持续 40 Mbps）。
   daemon 写的 `window.in_window`。
 - 遗留更新：40 Mbps 门槛下上行源（南京 2.1 Mbps）依旧被过滤（用户
   已知情，三个选项待拍板）；多架构出包仍未做。
+
+### 21.4 2026-12-03 23:15：netalive 0.3.1（时间段与认证器暂停互补）
+
+`6a0ad89`。用户要求把 netalive 的时间段设成认证器校园网暂停时段的
+互补。路由器实测：`ruijie-auth.main.quiet_start='0'`、
+`quiet_end='360'`（00:00-06:00，`quiet_window` 未显式写=默认开启），
+故 netalive 时间段 = **06:00-24:00**（`window_start=360`、
+`window_end=1440`、`window_enabled=1`），已写入路由器。
+
+- 新增 `netalive window` 子命令：`--from-auth` 读认证器 UCI 算互补、
+  `--start/--end` 手工、`--disable` 全天。互补数学在
+  `config.ComplementWindow`（含"认证器不暂停→全天"、"暂停覆盖全天→
+  拒绝"两个边界）。
+- 顺带把窗口时间从裸分钟改成 HH:MM（`config.FormatClock`，1440 显示
+  24:00），引擎消息与 CLI 同步。
+- 实机验证：互补区间下 23:14 在内正常 40 Mbps；临时设窗口为
+  00:00-06:00（暂停段本身）→ 进 paused、self_rx 五秒零增长；随后
+  `--from-auth` 恢复。
+- 注意：认证器静默窗口若改动，需重跑 `netalive window --from-auth`
+  （或改 LuCI 表单），两者不会自动联动。
