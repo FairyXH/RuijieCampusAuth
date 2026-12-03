@@ -378,8 +378,7 @@ func (e *Engine) step(ctx context.Context) {
 		case StateWatch, StateProbing, StateActive, StateCooldown, StateBackoff:
 			e.stopStreams()
 			e.abortProbe()
-			e.enter(StatePaused, fmt.Sprintf("时间段外（%04d-%04d），暂停",
-				e.cfg.WindowStart, e.cfg.WindowEnd))
+			e.enter(StatePaused, "时间段外（"+e.cfg.WindowText()+"），暂停")
 			return
 		}
 	} else if e.state == StatePaused {
@@ -398,8 +397,7 @@ func (e *Engine) step(ctx context.Context) {
 		if !e.cfg.Enabled {
 			e.enter(StateDisabled, "未启用")
 		} else {
-			e.message = fmt.Sprintf("时间段外（%04d-%04d），暂停",
-				e.cfg.WindowStart, e.cfg.WindowEnd)
+			e.message = "时间段外（" + e.cfg.WindowText() + "），暂停"
 		}
 
 	case StateWatch:

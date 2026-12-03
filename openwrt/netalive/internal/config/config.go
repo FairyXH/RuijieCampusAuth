@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"sort"
 	"strconv"
@@ -285,4 +286,50 @@ func clampMinutes(v int) int {
 		return 1440
 	}
 	return v
+}
+
+// FormatClock renders minutes since midnight as HH:MM for status
+// output. The upper bound renders as 24:00 so a window ending at
+// midnight reads naturally.
+func FormatClock(minutes int) string {
+	if minutes >= 1440 {
+		return "24:00"
+	}
+	if minutes < 0 {
+		minutes = 0
+	}
+	return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60)
+}
+
+// WindowText renders "HH:MM-HH:MM" for logs and status messages.
+func (c Config) WindowText() string {
+	return FormatClock(c.WindowStart) + "-" + FormatClock(c.WindowEnd)
+}
+
+// ComplementWindow returns the time range complementary to a pause
+// window given in minutes since midnight. It keeps netalive running
+// exactly when the campus authenticator is not paused.
+//
+// A pause of 00:00-06:00 yields 06:00-24:00; a pause of 22:00-06:00
+// yields 06:00-22:00. ok is false when the pause covers the whole day,
+// in which case netalive should simply stay disabled.
+func ComplementWindow(pauseStart, pauseEnd int) (start, end int, ok bool) {
+	pauseStart = clampMinutes(pauseStart)
+	pauseEnd = clampMinutes(pauseEnd)
+	switch {
+	case pauseStart == pauseEnd:
+		// The authenticator never pauses: nothing to complement.
+		return 0, 1440, true
+	case pauseStart == 0 && pauseEnd >= 1440:
+		// Paused around the clock: no room left for keep-alive.
+		return 0, 0, false
+	case pauseStart == 0:
+		return pauseEnd, 1440, true
+	case pauseEnd == 0:
+		return 0, pauseStart, true
+	default:
+		// Pause wraps midnight (e.g. 22:00-06:00); the kept-open range
+		// sits between pauseEnd and pauseStart.
+		return pauseEnd, pauseStart, true
+	}
 }

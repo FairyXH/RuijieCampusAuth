@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,6 +33,7 @@ const usageText = `netalive —— 校园网活跃保持守护
   netalive monitor                    实时观察四路计数速率（Ctrl-C 退出）
   netalive probe [选项]               现场探测测速源
   netalive nodes [选项]               从 speedtest.cn 节点池导入测速源
+  netalive window [选项]              设置时间段（--from-auth 取认证器暂停的互补）
   netalive interfaces [--json]        列出可选出口接口
   netalive version                    版本
 
@@ -69,6 +72,8 @@ func main() {
 		runProbe(os.Args[2:])
 	case "nodes":
 		runNodes(os.Args[2:])
+	case "window":
+		runWindow(os.Args[2:])
 	case "interfaces":
 		runInterfaces(os.Args[2:])
 	case "help", "-h", "--help":
@@ -133,7 +138,8 @@ func printStatus(s *statusfile.Snapshot) {
 		fmt.Printf("          总计 ↑ %s / ↓ %s\n", humanBytes(s.Stats.Total.TxBytes), humanBytes(s.Stats.Total.RxBytes))
 	}
 	if s.Window.Enabled {
-		fmt.Printf("时间段:   %04d-%04d（当前%s）\n", s.Window.Start, s.Window.End,
+		fmt.Printf("时间段:   %s-%s（当前%s）\n",
+			config.FormatClock(s.Window.Start), config.FormatClock(s.Window.End),
 			map[bool]string{true: "在内", false: "在外"}[s.Window.InWindow])
 	}
 	if s.LastYield != nil {
@@ -369,4 +375,116 @@ func humanBytes(n uint64) string {
 	default:
 		return fmt.Sprintf("%d B", n)
 	}
+}
+
+// authQuietWindow reads the campus authenticator's auth-off window so
+// netalive can run in its complement. A missing file or section means
+// the authenticator has no pause.
+func authQuietWindow(path string) (enabled bool, start, end int) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, 0, 0
+	}
+	inAuth := false
+	enabled, start, end = true, 0, 0
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "config":
+			inAuth = fields[1] == "auth"
+			continue
+		case "option":
+			if !inAuth {
+				continue
+			}
+		default:
+			continue
+		}
+		value := ""
+		if len(fields) > 2 {
+			value = strings.Trim(strings.Join(fields[2:], " "), `'"`)
+		}
+		switch fields[1] {
+		case "quiet_window":
+			enabled = value == "1" || strings.EqualFold(value, "true")
+		case "quiet_start":
+			if n, err := strconv.Atoi(value); err == nil {
+				start = n
+			}
+		case "quiet_end":
+			if n, err := strconv.Atoi(value); err == nil {
+				end = n
+			}
+		}
+	}
+	return enabled, start, end
+}
+
+// runWindow manages the keep-alive time window. --from-auth derives the
+// complement of the authenticator's pause window, which is the intended
+// default: keep the line warm exactly while the campus server is not
+// being paused.
+func runWindow(args []string) {
+	fs := flag.NewFlagSet("window", flag.ExitOnError)
+	fromAuth := fs.Bool("from-auth", false, "取锐捷认证器暂停时间的互补区间")
+	start := fs.Int("start", -1, "开始分钟数")
+	end := fs.Int("end", -1, "结束分钟数")
+	disable := fs.Bool("disable", false, "关闭时间段限制（全天）")
+	authCfg := fs.String("auth-config", "/etc/config/ruijie-auth", "认证器配置路径")
+	_ = fs.Parse(args)
+
+	var batch strings.Builder
+	switch {
+	case *disable:
+		batch.WriteString("set netalive.main.window_enabled='0'\n")
+		fmt.Println("已关闭时间段限制（全天保持）")
+	case *fromAuth:
+		pauseOn, pauseStart, pauseEnd := authQuietWindow(*authCfg)
+		if !pauseOn {
+			batch.WriteString("set netalive.main.window_enabled='0'\n")
+			fmt.Printf("认证器未启用暂停时段，netalive 设为全天保持\n")
+			break
+		}
+		winStart, winEnd, ok := config.ComplementWindow(pauseStart, pauseEnd)
+		if !ok {
+			fmt.Fprintf(os.Stderr, "认证器暂停时段覆盖全天（%s-%s），没有可保持的区间\n",
+				config.FormatClock(pauseStart), config.FormatClock(pauseEnd))
+			os.Exit(1)
+		}
+		fmt.Printf("认证器暂停 %s-%s → netalive 时间段 %s-%s\n",
+			config.FormatClock(pauseStart), config.FormatClock(pauseEnd),
+			config.FormatClock(winStart), config.FormatClock(winEnd))
+		fmt.Fprintf(&batch, "set netalive.main.window_enabled='1'\n")
+		fmt.Fprintf(&batch, "set netalive.main.window_start='%d'\n", winStart)
+		fmt.Fprintf(&batch, "set netalive.main.window_end='%d'\n", winEnd)
+	case *start >= 0 && *end >= 0:
+		if *start > 1440 || *end > 1440 {
+			fmt.Fprintln(os.Stderr, "分钟数需在 0..1440 之间")
+			os.Exit(2)
+		}
+		fmt.Printf("netalive 时间段 %s-%s\n",
+			config.FormatClock(*start), config.FormatClock(*end))
+		fmt.Fprintf(&batch, "set netalive.main.window_enabled='1'\n")
+		fmt.Fprintf(&batch, "set netalive.main.window_start='%d'\n", *start)
+		fmt.Fprintf(&batch, "set netalive.main.window_end='%d'\n", *end)
+	default:
+		fmt.Fprint(os.Stderr, "用法: netalive window --from-auth | --start N --end N | --disable\n")
+		os.Exit(2)
+	}
+	batch.WriteString("commit netalive\n")
+
+	cmd := exec.Command("uci", "batch")
+	cmd.Stdin = strings.NewReader(batch.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "写入 UCI 失败: %v: %s\n", err, strings.TrimSpace(string(out)))
+		os.Exit(1)
+	}
+	fmt.Println("已写入 UCI，守护进程数秒内自动生效")
 }

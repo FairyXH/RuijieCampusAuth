@@ -140,3 +140,32 @@ func TestCloneIsDeep(t *testing.T) {
 		t.Error("Clone shares backing arrays")
 	}
 }
+
+func TestComplementWindow(t *testing.T) {
+	cases := []struct {
+		ps, pe, wantStart, wantEnd int
+		wantOK                     bool
+	}{
+		{0, 360, 360, 1440, true},    // 00:00-06:00 pause → 06:00-24:00
+		{1320, 360, 360, 1320, true}, // 22:00-06:00 pause → 06:00-22:00
+		{0, 0, 0, 1440, true},        // no pause → all day
+		{1440, 1440, 0, 1440, true},  // degenerate → all day
+		{0, 1440, 0, 0, false},       // paused all day → nothing left
+	}
+	for _, c := range cases {
+		start, end, ok := ComplementWindow(c.ps, c.pe)
+		if start != c.wantStart || end != c.wantEnd || ok != c.wantOK {
+			t.Errorf("ComplementWindow(%d,%d) = %d,%d,%v, want %d,%d,%v",
+				c.ps, c.pe, start, end, ok, c.wantStart, c.wantEnd, c.wantOK)
+		}
+	}
+}
+
+func TestFormatClock(t *testing.T) {
+	cases := map[int]string{0: "00:00", 360: "06:00", 1320: "22:00", 1439: "23:59", 1440: "24:00", 9999: "24:00"}
+	for in, want := range cases {
+		if got := FormatClock(in); got != want {
+			t.Errorf("FormatClock(%d) = %q, want %q", in, got, want)
+		}
+	}
+}
