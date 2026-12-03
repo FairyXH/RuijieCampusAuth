@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -326,4 +327,56 @@ func (t *ProgressTracker) Result() Stats {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.stats
+}
+
+// Fetch downloads a small document over a marked socket. Used by the
+// node-pool import to pull the speedtest.cn CSV list; the transfer is
+// counted as self traffic.
+func Fetch(ctx context.Context, url string, maxBytes int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("User-Agent", "netalive-keepalive/1.0")
+	resp, err := markedClient().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("request: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("http %d", resp.StatusCode)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, maxBytes))
+}
+
+// ResolvePublic resolves a hostname through the given public DNS
+// servers instead of the system resolver: campus resolvers often refuse
+// speedtest node domains. Lookups go over marked sockets.
+func ResolvePublic(ctx context.Context, host string, servers []string) (string, error) {
+	var lastErr error
+	for _, server := range servers {
+		resolver := &net.Resolver{
+			PreferGo: true,
+			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return newDialer(5 * time.Second).DialContext(ctx, network, server)
+			},
+		}
+		addrs, err := resolver.LookupHost(ctx, host)
+		if err != nil {
+			lastErr = fmt.Errorf("%s: %w", server, err)
+			continue
+		}
+		for _, addr := range addrs {
+			if ip := net.ParseIP(addr); ip != nil && ip.To4() != nil {
+				return addr, nil
+			}
+		}
+		if len(addrs) > 0 {
+			return addrs[0], nil
+		}
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("no address for %s", host)
+	}
+	return "", lastErr
 }

@@ -8,8 +8,14 @@ config netalive 'main'
 	list egress 'wan'
 
 # 下行测速源：大文件 GET 目标，内容读入内存即丢弃，不写闪存。
-# 以下四条在 2026-12 从校园网出口实测可用；列表顺序即故障轮换优先级。
-# 启用前建议在 LuCI「下行测速源」页逐条点“测试”挑好用的。
+# 以下为 2026-12 从校园网出口实测可用的预置源；列表顺序即故障轮换优先级。
+# 启用前建议在 LuCI「下行测速源」页逐条点“测试”挑好用的；
+# 也可用页面上的“从节点池导入”按钮自动拉取 speedtest.cn 节点。
+config downsource
+	option name '苹果 CDN（2.9G 单文件）'
+	option url 'http://updates-http.cdn-apple.com/2019WinterFCS/fullrestores/041-39257/32129B6C-292C-11E9-9E72-4511412B0A59/iPhone_4.7_12.1.4_16D57_Restore.ipsw'
+	option enabled '0'
+
 config downsource
 	option name '阿里云镜像'
 	option url 'https://mirrors.aliyun.com/ubuntu/ls-lR.gz'
@@ -31,5 +37,6 @@ config downsource
 	option enabled '0'
 
 # 上行测速源：需要能接收长 chunked POST 随机数据的端点。
-# 国内公共互联网没有稳定的上行接收端；自建方案见 docs/NETALIVE.md
-# （librespeed/speedtest-go 单文件，或 nginx 丢弃 location）。
+# 国内公共互联网没有稳定常设的上行接收端；两个办法：
+# 1. LuCI「上行测速源」页点“从节点池导入”自动选取 speedtest.cn 节点；
+# 2. 自建（见 docs/NETALIVE.md，librespeed/speedtest-go 单文件即可）。

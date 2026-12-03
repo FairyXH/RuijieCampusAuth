@@ -16,6 +16,30 @@ msgstr ""
 msgid "Accounting table error, no traffic is generated"
 msgstr "计数表异常，未产生流量"
 
+msgid "Fetches the speedtest.cn pool (via jsdelivr), resolves nodes with public DNS, probes download endpoints and writes the best ones. Takes about 30 seconds; the daemon picks them up automatically."
+msgstr "拉取 speedtest.cn 节点池（经 jsdelivr），用公共 DNS 解析并探测下行端点，把最好的写入列表。约需 30 秒；守护进程自动生效。"
+
+msgid "Fetches the speedtest.cn pool (via jsdelivr), resolves nodes with public DNS, probes upload endpoints and writes the best ones. Takes about 30 seconds; the daemon picks them up automatically."
+msgstr "拉取 speedtest.cn 节点池（经 jsdelivr），用公共 DNS 解析并探测上行端点，把最好的写入列表。约需 30 秒；守护进程自动生效。"
+
+msgid "Import from node pool"
+msgstr "从节点池导入"
+
+msgid "Importing from node pool"
+msgstr "正在从节点池导入"
+
+msgid "Imported sources"
+msgstr "已导入的源"
+
+msgid "Measured"
+msgstr "实测速率"
+
+msgid "No usable node found"
+msgstr "没有找到可用节点"
+
+msgid "Probing nodes, about 30 seconds…"
+msgstr "探测节点中，约 30 秒…"
+
 msgid "Basic settings"
 msgstr "基本设置"
 

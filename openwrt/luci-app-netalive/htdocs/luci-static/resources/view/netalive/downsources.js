@@ -96,6 +96,79 @@ return view.extend({
 			return false;
 		};
 
-		return m.render();
+		var importBtn = E('button', {
+			'class': 'btn cbi-button cbi-button-add',
+			'click': ui.createHandlerFn(self, 'handleImport')
+		}, [ _('Import from node pool') ]);
+
+		var importDescr = E('div', { 'class': 'cbi-map-descr' },
+			_('Fetches the speedtest.cn pool (via jsdelivr), resolves nodes ' +
+			  'with public DNS, probes download endpoints and writes the best ' +
+			  'ones. Takes about 30 seconds; the daemon picks them up ' +
+			  'automatically.'));
+
+		return Promise.resolve(m.render()).then(function(formNode) {
+			return E('div', {}, [
+				importBtn,
+				importDescr,
+				formNode
+			]);
+		});
+	},
+
+	handleImport: function(ev) {
+		ui.showModal(_('Importing from node pool'), [
+			E('p', {}, _('Probing nodes, about 30 seconds…'))
+		]);
+
+		return fs.exec('/usr/sbin/netalive', [ 'nodes', '--direction', 'down', '--json' ])
+			.then(function(result) {
+				var imported = [];
+				try {
+					imported = JSON.parse(result.stdout || '[]');
+				} catch (e) {}
+
+				var rows = [
+					E('tr', { 'class': 'tr table-titles' }, [
+						E('th', { 'class': 'th' }, _('Name')),
+						E('th', { 'class': 'th' }, _('Measured')),
+						E('th', { 'class': 'th' }, _('URL'))
+					])
+				];
+				imported.forEach(function(item) {
+					rows.push(E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td' }, item.name || '-'),
+						E('td', { 'class': 'td' }, '%.2f Mbps'.format((item.achieved_bps || 0) / 1e6)),
+						E('td', { 'class': 'td' }, item.url || '-')
+					]));
+				});
+				if (!imported.length)
+					rows.push(E('tr', { 'class': 'tr' }, [
+						E('td', { 'class': 'td', 'colspan': 3 }, _('No usable node found')) ]));
+
+				ui.showModal(_('Imported sources'), [
+					E('table', { 'class': 'table' }, rows),
+					E('div', { 'class': 'right' }, [
+						E('button', {
+							'class': 'btn',
+							'click': function() {
+								ui.hideModal();
+								window.location.reload();
+							}
+						}, [ _('Close') ])
+					])
+				]);
+			})
+			.catch(function(err) {
+				ui.showModal(_('Importing from node pool'), [
+					E('p', {}, _('Failed: %s').format(err.message || err)),
+					E('div', { 'class': 'right' }, [
+						E('button', {
+							'class': 'btn',
+							'click': ui.hideModal
+						}, [ _('Close') ])
+					])
+				]);
+			});
 	}
 });

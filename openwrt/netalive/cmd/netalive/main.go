@@ -15,6 +15,7 @@ import (
 	"netalive/internal/config"
 	"netalive/internal/engine"
 	"netalive/internal/netdev"
+	"netalive/internal/nodes"
 	"netalive/internal/probe"
 	"netalive/internal/statusfile"
 	"netalive/internal/version"
@@ -27,6 +28,7 @@ const usageText = `netalive —— 校园网活跃保持守护
   netalive status [--json]            查看运行状态
   netalive monitor                    实时观察四路计数速率（Ctrl-C 退出）
   netalive probe [选项]               现场探测测速源
+  netalive nodes [选项]               从 speedtest.cn 节点池导入测速源
   netalive interfaces [--json]        列出可选出口接口
   netalive version                    版本
 
@@ -35,6 +37,15 @@ probe 选项:
   --url URL                           只测这个 URL（忽略列表）
   --mbps MBPS                         探测限速（默认 2×保持值）
   --seconds N                         每源采样秒数（默认 3）
+  --json                              JSON 输出
+
+nodes 选项:
+  --csv URL                           节点池列表（默认 jsdelivr 的 CN.csv）
+  --direction down|up                 导入方向（默认 up）
+  --probe N                           探测候选数（默认 8）
+  --keep N                            写入条数（默认 3）
+  --seconds N                         每节点采样秒数（默认 2）
+  --dry                               只探测不写入
   --json                              JSON 输出
 `
 
@@ -54,6 +65,8 @@ func main() {
 		runMonitor()
 	case "probe":
 		runProbe(os.Args[2:])
+	case "nodes":
+		runNodes(os.Args[2:])
 	case "interfaces":
 		runInterfaces(os.Args[2:])
 	case "help", "-h", "--help":
@@ -264,5 +277,70 @@ func runInterfaces(args []string) {
 			state = "up"
 		}
 		fmt.Printf("%-15s %-16s %s\n", item.Name, item.Device, state)
+	}
+}
+
+func runNodes(args []string) {
+	fs := flag.NewFlagSet("nodes", flag.ExitOnError)
+	csvURL := fs.String("csv", nodes.DefaultCSV, "节点池 CSV 地址")
+	direction := fs.String("direction", "up", "导入方向 down|up")
+	probeCount := fs.Int("probe", 8, "探测候选节点数")
+	keep := fs.Int("keep", 3, "写入的源数量")
+	seconds := fs.Int("seconds", 2, "每节点采样秒数")
+	dry := fs.Bool("dry", false, "只探测不写入")
+	asJSON := fs.Bool("json", false, "JSON 输出")
+	_ = fs.Parse(args)
+
+	if *direction != "down" && *direction != "up" {
+		fmt.Fprintf(os.Stderr, "--direction 只支持 down 或 up\n")
+		os.Exit(2)
+	}
+
+	cfg, err := config.Load(config.DefaultPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "读取配置失败: %v\n", err)
+		os.Exit(1)
+	}
+
+	imported, err := nodes.Import(context.Background(), cfg, nodes.Options{
+		CSVURL:    *csvURL,
+		Direction: *direction,
+		Probe:     *probeCount,
+		Keep:      *keep,
+		Seconds:   *seconds,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "导入失败: %v\n", err)
+		os.Exit(1)
+	}
+
+	if *asJSON {
+		out, _ := json.MarshalIndent(imported, "", "  ")
+		fmt.Println(string(out))
+	} else {
+		fmt.Println("方向  名称                        实测速率     地址")
+		for _, item := range imported {
+			fmt.Printf("%s  %-26s %8.2f Mbps  %s\n",
+				directionLabel(*direction), item.Name, item.AchievedBps/1e6, item.URL)
+		}
+	}
+
+	if *dry || len(imported) == 0 {
+		return
+	}
+
+	existing := cfg.DownSources
+	if *direction == "up" {
+		existing = cfg.UpSources
+	}
+	added, err := nodes.WriteUCI(*direction, imported, existing)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "写入 UCI 失败: %v\n", err)
+		os.Exit(1)
+	}
+	if *asJSON {
+		fmt.Fprintf(os.Stderr, "已写入 %d 条（守护进程数秒内自动生效）\n", added)
+	} else {
+		fmt.Printf("已写入 %d 条到 UCI，守护进程数秒内自动生效\n", added)
 	}
 }

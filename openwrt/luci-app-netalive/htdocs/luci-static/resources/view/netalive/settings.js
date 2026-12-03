@@ -169,12 +169,16 @@ return view.extend({
 		o.default = 'wan';
 		o.rmempty = false;
 
-		return E('div', {}, [
-			E('h2', {}, [ _('Network keep-alive') ]),
-			E('div', { 'class': 'cbi-map-descr' }, [
-				_('Live status') ]),
-			summary,
-			m.render()
-		]);
+		// form.Map.render() may resolve to its DOM node asynchronously
+		// (pending save/apply round-trip); embedding the pending value
+		// directly into E() prints "[object Promise]", so resolve first.
+		return Promise.resolve(m.render()).then(function(formNode) {
+			return E('div', {}, [
+				E('div', { 'class': 'cbi-map-descr' }, [
+					_('Live status') ]),
+				summary,
+				formNode
+			]);
+		});
 	}
 });
