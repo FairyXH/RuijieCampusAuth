@@ -85,6 +85,8 @@ config upsource               # 上行源：能吞长 chunked POST 的端点
 netalive status [--json]     运行状态（读 /var/run/netalive/status.json）
 netalive monitor             实时四路速率观察
 netalive probe [--direction down|up] [--url URL] [--mbps N] [--seconds N]
+netalive nodes [--csv URL] [--direction down|up] [--probe N] [--keep N]
+              [--seconds N] [--dry] [--json]    从 speedtest.cn 节点池导入
 netalive interfaces [--json] 出口候选列表
 netalive version
 ```
@@ -95,19 +97,47 @@ netalive version
 
 | 源 | 实测 | URL |
 |---|---|---|
+| 苹果 CDN | ~4 Mbps 探测上限 | `http://updates-http.cdn-apple.com/2019WinterFCS/fullrestores/041-39257/32129B6C-292C-11E9-9E72-4511412B0A59/iPhone_4.7_12.1.4_16D57_Restore.ipsw` |
 | 阿里云镜像 | ~10 Mbps | `https://mirrors.aliyun.com/ubuntu/ls-lR.gz` |
 | 华为云镜像 | ~2 Mbps | `https://mirrors.huaweicloud.com/ubuntu/ls-lR.gz` |
 | 腾讯云镜像 | ~3 Mbps | `https://mirrors.cloud.tencent.com/ubuntu/ls-lR.gz` |
 | 北外镜像 | ~3 Mbps | `https://mirrors.bfsu.edu.cn/ubuntu/ls-lR.gz` |
 
-任何大文件 URL 都可用；镜像站对此类访问友好。HTTPS 有 TLS CPU 开销
-（MT7621 上 2 Mbps 约 15% 单核），在意可用纯 HTTP 源。
+苹果 CDN 的 2.9 GiB 固件包是首选：alikunlun CDN 国内节点、纯 HTTP 零 TLS
+CPU 开销、单文件几乎永远下不完 = 一条长连接跑到底。任何大文件 URL 都可用。
 
-### 上行（需自建）
+### 上行：节点池导入（speedtest.cn）
 
-公共互联网上没有稳定的国内上行接收端（Cloudflare `__up` 在本网络被 403，
-LibreSpeed 公共实例多为境外且不稳定）。推荐在任意国内 VPS 上跑
-`librespeed/speedtest-go`（单二进制，同时提供上/下行端点）：
+上行接收端在公共互联网上没有稳定常设，但有 speedtest.cn 的云测节点池
+（spiritLHLS/speedtest.cn-CN-ID 每日刷新的 CSV，含 uploadUrl）。导入流程：
+
+```sh
+# 路由器上，或 LuCI 源列表页点“从节点池导入”
+netalive nodes                          # 上行，探测 8 个候选，写最好的 3 条
+netalive nodes --direction down --probe 12   # 下行同理
+```
+
+实现细节（为什么这样做）：
+
+- **列表经 jsdelivr 镜像拉取**（`cdn.jsdelivr.net/gh/spiritLHLS/
+  speedtest.cn-CN-ID@main/CN.csv`）——校园网直连 raw.githubusercontent 不通，
+  jsdelivr 实测可达。
+- **用公共 DNS 解析节点域名**（223.5.5.5 / 119.29.29.29）——校园 DNS 对
+  jsinfo.net 区域直接 NXDOMAIN。
+- **URL 重写为解析后的 IP 入 UCI**——运行时流不再依赖任何解析器；代价是
+  节点换 IP 后源会失效（表现为该源轮换失败），重新跑一次导入即可。
+- 探测限速 2× 保持值、每节点 2s；写入走单个 `uci batch`，守护 2s 内自动生效；
+  URL 重复自动跳过。
+- LuCI 两个源页面都有“从节点池导入”按钮，模态框展示实测速率，约 30-60 秒
+  （候选多为半死节点时更久，每死节点最多耗 17s 探测超时）。
+
+2026-12-03 实测：57 个在册节点中从本校园网视角仅南京电信节点可用
+（上行 2.10 Mbps）。池子质量随时间变化，导入命令随时可重跑。
+
+### 上行：自建（更稳的替代）
+
+在任意国内 VPS 上跑 `librespeed/speedtest-go`（单二进制，同时提供上/下行
+端点）：
 
 ```sh
 # VPS 上（amd64 示例；release 页按架构取）
@@ -121,9 +151,6 @@ tar xzf speedtest-go_linux_amd64.tar.gz
 #   http://<vps>:8989/backend/garbage.php?ckSize=100
 ```
 
-临时验证可用任何"读 body 且返 2xx"的 HTTP 服务；不读 body 就立即响应的
-（如 nginx `return 204`）会让客户端中途断管，不推荐。
-
 ## 已知约束
 
 - **flow offloading 必须关闭**：旁路 netfilter postrouting，other 统计失真。
@@ -133,6 +160,10 @@ tar xzf speedtest-go_linux_amd64.tar.gz
 - 多出口合并口径判定（不按出口分别判闲）；IPv4/v6 均计入（inet 表）。
 - DNS 查询走本机 dnsmasq（127.0.0.1），不出出口、不影响判定；极端情况
   （无 dnsmasq 直查外网）计入 other，量级可忽略。
+- HTTPS 源有 TLS CPU 开销（MT7621 上 2 Mbps 约 15% 单核），优先选纯 HTTP
+  源（苹果 CDN、speedtest.cn 节点、自建 sink 都是 HTTP）。
+- speedtest.cn 节点 IP 会轮换：导入的 IP 源失效时表现为源轮换失败，
+  重跑 `netalive nodes` 或点 LuCI 导入按钮即可。
 
 ## 构建与安装
 
@@ -149,7 +180,7 @@ ssh root@10.0.1.1 'opkg install /tmp/netalive.ipk'
 `/etc/config/netalive` 是 conffile，升级保留。测试：
 `go test ./...`（probe/streamer 集成测试需 root 的 SO_MARK，VM 直跑）。
 
-## 实测记录（2026-12-03，R3G / 24.10.0）
+## 实测记录（2026-12-03，R3G / 24.10.0，netalive 0.2.0）
 
 - 计费：家庭真实下载 66.9 Mbps 全部计入 other_rx，self 为 0。
 - probe：`--mbps 4` → 4.02 Mbps、3.56s 墙钟（3s 采样+连接），限速器零漂移。
@@ -158,3 +189,9 @@ ssh root@10.0.1.1 'opkg install /tmp/netalive.ipk'
   忙碌期间（4-5 Mbps）不再激活。
 - 配置热重载：commit 后 ≤2s 生效（停流回 watch）。
 - LuCI：三视图 200、zh-cn lmo 编译加载、menu.d 注册。
+- 苹果 CDN 源：4.07 Mbps@4 限速、纯 HTTP（CPU 0.18s/0.16s，对比 HTTPS 源
+  1.12s）。
+- 节点池导入：jsdelivr 拉取 + 公共 DNS + IP 重写 + 探测写入全通；从本网
+  络 57 节点中仅南京电信可用（2.10 Mbps 上行）。
+- **上行 E2E**：双方向同跑，自身 ↑ 1.00（南京节点，精确=keep_up）/
+  ↓ 2.94 Mbps（苹果 CDN），内核 self 计数同步增长。

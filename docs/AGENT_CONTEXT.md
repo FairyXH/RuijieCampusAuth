@@ -1103,3 +1103,29 @@ tail-compare.json、full-diff-report.json）。
 - 长跑（24h 内存/CPU/闪存零增长）未做。
 - 饥饿边界（keep≥链路1/4）与 flow_offloading 开启场景仅在状态页警告，
   无运行时守卫。
+
+### 21.1 2026-12-03 晚：0.2.0（节点池导入 + 苹果 CDN + 视图修复）
+
+用户反馈三件事，全部落地（`70c74fb`，路由器已装 0.2.0）：
+
+1. **苹果 CDN 下行源**（用户指定的 IPSW URL）：路由器实测 4.07 Mbps@4
+   限速、DNS 走 alikunlun（阿里昆仑 CDN，福建电信节点）、纯 HTTP 近零
+   CPU。已加入路由器（enabled=1）与默认配置预设。2.9G 单文件 = 一条
+   长连接跑到底，是首选下行源。
+2. **基本设置页 [object Promise]**：LuCI `form.Map.render()` 在挂起的
+   save/apply 往返中返回 Promise，直接塞进 E() 子节点就打印
+   [object Promise]。修复：`Promise.resolve(m.render()).then(...)`
+   包一层再拼 DOM。两个源列表页的返回值同样改为该模式（预防同款问题）。
+3. **ecsspeed 节点池**（用户建议）：其可用数据在
+   `spiritLHLS/speedtest.cn-CN-ID`（CSV：pingUrl/downloadUrl/uploadUrl，
+   每日刷）。三个环境事实塑造了实现：校园网直连 raw.githubusercontent
+   不通但 **jsdelivr 可达**（默认列表 URL 走 jsdelivr）；校园 DNS 对
+   jsinfo.net 区域 NXDOMAIN（导入用 223.5.5.5/119.29.29.29 公共解析，
+   socket 也打 mark）；节点 IP 会轮换（URL 重写为 IP 存 UCI，失效表现为
+   源轮换失败，重跑导入即可）。新 CLI `netalive nodes`（--direction/
+   --probe/--keep/--seconds/--dry/--json）+ LuCI 两页"从节点池导入"按钮。
+   `internal/nodes` 有 CSV 解析/URL 重写/uci batch 写入的单测。
+   实测：57 在册节点中本网络视角仅南京电信可用（上行 2.10 Mbps），
+   已写入路由器配置（enabled=1）。
+   - 上行 E2E 补验：双方向同跑，自身 ↑1.00（南京节点）/↓2.94 Mbps
+     （苹果 CDN），精确等于各自 keep 上限。
