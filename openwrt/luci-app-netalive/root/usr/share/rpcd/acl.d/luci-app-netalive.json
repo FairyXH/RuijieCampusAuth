@@ -3,8 +3,7 @@
 		"description": "netalive keep-alive management",
 		"read": {
 			"file": {
-				"/usr/sbin/netalive": [ "exec" ],
-				"/var/run/netalive/status.json": [ "read" ]
+				"/usr/sbin/netalive": [ "exec" ]
 			},
 			"uci": [ "netalive" ]
 		},

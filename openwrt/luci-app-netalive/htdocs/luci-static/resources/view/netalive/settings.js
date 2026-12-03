@@ -71,23 +71,39 @@ return view.extend({
 		var monthCell = cell('na-month');
 		var allTimeCell = cell('na-alltime');
 
+		// Numeric formatting is done explicitly instead of through
+		// String.prototype.format: LuCI's format helper is a printf
+		// subset whose width/precision support varies between releases,
+		// and a miss prints the placeholder literally.
+		function fmtNum(v, decimals) {
+			return Number(v || 0).toFixed(decimals);
+		}
+
+		function fmtMbps(bps, decimals) {
+			return fmtNum((bps || 0) / 1e6, decimals === undefined ? 2 : decimals);
+		}
+
 		function fmtBytes(n) {
+			n = Number(n || 0);
 			if (n >= 1073741824)
-				return '%.2f GiB'.format(n / 1073741824);
+				return fmtNum(n / 1073741824, 2) + ' GiB';
 			if (n >= 1048576)
-				return '%.1f MiB'.format(n / 1048576);
+				return fmtNum(n / 1048576, 1) + ' MiB';
 			if (n >= 1024)
-				return '%.1f KiB'.format(n / 1024);
-			return '%d B'.format(n);
+				return fmtNum(n / 1024, 1) + ' KiB';
+			return Math.round(n) + ' B';
 		}
 
 		function fmtBucket(b) {
-			return '↑ %s / ↓ %s'.format(fmtBytes((b || {}).tx_bytes || 0), fmtBytes((b || {}).rx_bytes || 0));
+			b = b || {};
+			return '↑ ' + fmtBytes(b.tx_bytes) + ' / ↓ ' + fmtBytes(b.rx_bytes);
 		}
 
 		function fmtMinute(v) {
 			var m = Math.min(Math.max(v || 0, 0), 1440);
-			return '%02d:%02d'.format(Math.floor(m / 60), m % 60);
+			var hh = String(Math.floor(m / 60));
+			var mm = String(m % 60);
+			return (hh.length < 2 ? '0' + hh : hh) + ':' + (mm.length < 2 ? '0' + mm : mm);
 		}
 
 		var summary = E('table', { 'class': 'table' }, [
@@ -108,47 +124,54 @@ return view.extend({
 		]);
 
 		poll.add(function() {
-			return fs.read('/var/run/netalive/status.json')
-				.then(function(content) {
+			// Read through the CLI rather than fs.read on
+			// /var/run/netalive/status.json: rpcd resolves symlinks
+			// before matching ACL paths, and /var/run points at
+			// /tmp/run, so a file-read ACL entry on the /var/run path
+			// never matches. Exec is the same path ruijie-auth uses.
+			return fs.exec('/usr/sbin/netalive', [ 'status', '--json' ])
+				.then(function(res) {
+					if (res.code !== 0) {
+						messageCell.textContent = _('Status unavailable') + ': ' +
+							((res.stderr || '').trim() || ('exit ' + res.code));
+						return;
+					}
 					var s = {};
 					try {
-						s = JSON.parse(content);
+						s = JSON.parse(res.stdout || '{}');
 					} catch (e) {
+						messageCell.textContent = _('Status output could not be parsed');
 						return;
 					}
 
 					stateCell.innerHTML = '';
 					stateCell.appendChild(stateBadge(s.state));
 					messageCell.textContent = s.message || '-';
-					otherCell.textContent = '%.2f / %.1f Mbps'.format(
-						(s.other_combined_bps || 0) / 1e6,
-						(s.idle_threshold_bps || 0) / 1e6);
-					ratesCell.textContent = '%.2f / %.2f  |  %.2f / %.2f Mbps'.format(
-						(s.rates || {}).self_tx / 1e6 || 0,
-						(s.rates || {}).self_rx / 1e6 || 0,
-						(s.rates || {}).other_tx / 1e6 || 0,
-						(s.rates || {}).other_rx / 1e6 || 0);
-					downCell.textContent = s.streams && s.streams.down ?
-						'%s (%.2f Mbps)'.format(s.streams.down.name, (s.streams.down.achieved_bps || 0) / 1e6) : '-';
-					upCell.textContent = s.streams && s.streams.up ?
-						'%s (%.2f Mbps)'.format(s.streams.up.name, (s.streams.up.achieved_bps || 0) / 1e6) : '-';
+					otherCell.textContent = fmtMbps(s.other_combined_bps) + ' / ' +
+						fmtMbps(s.idle_threshold_bps, 1) + ' Mbps';
+					var r = s.rates || {};
+					ratesCell.textContent = fmtMbps(r.self_tx) + ' / ' + fmtMbps(r.self_rx) +
+						'  |  ' + fmtMbps(r.other_tx) + ' / ' + fmtMbps(r.other_rx) + ' Mbps';
+					downCell.textContent = (s.streams && s.streams.down) ?
+						s.streams.down.name + ' (' + fmtMbps(s.streams.down.achieved_bps) + ' Mbps)' : '-';
+					upCell.textContent = (s.streams && s.streams.up) ?
+						s.streams.up.name + ' (' + fmtMbps(s.streams.up.achieved_bps) + ' Mbps)' : '-';
 					windowCell.textContent = (s.window && s.window.enabled) ?
-						'%s - %s (%s)'.format(fmtMinute(s.window.start), fmtMinute(s.window.end),
-							s.window.in_window ? _('inside') : _('outside')) :
+						fmtMinute(s.window.start) + ' - ' + fmtMinute(s.window.end) + ' (' +
+							(s.window.in_window ? _('inside') : _('outside')) + ')' :
 						_('around the clock');
 					dayCell.textContent = s.stats ? fmtBucket(s.stats.day) : '-';
-					weekCell.textContent = s.stats ?
-						fmtBucket(s.stats.week) + (s.stats.week.key ? ' (%s)'.format(s.stats.week.key) : '') : '-';
-					monthCell.textContent = s.stats ?
-						fmtBucket(s.stats.month) + (s.stats.month.key ? ' (%s)'.format(s.stats.month.key) : '') : '-';
+					weekCell.textContent = s.stats ? fmtBucket(s.stats.week) +
+						(s.stats.week.key ? ' (' + s.stats.week.key + ')' : '') : '-';
+					monthCell.textContent = s.stats ? fmtBucket(s.stats.month) +
+						(s.stats.month.key ? ' (' + s.stats.month.key + ')' : '') : '-';
 					allTimeCell.textContent = s.stats ? fmtBucket(s.stats.total) : '-';
 					var t = s.totals || {};
-					totalsCell.textContent = _('↑ %s / ↓ %s, %d sessions, %d yields').format(
-						'%.1f MiB'.format((t.tx_bytes || 0) / 1048576),
-						'%.1f MiB'.format((t.rx_bytes || 0) / 1048576),
-						t.sessions || 0, t.yields || 0);
+					totalsCell.textContent = '↑ ' + fmtBytes(t.tx_bytes) + ' / ↓ ' +
+						fmtBytes(t.rx_bytes) + ' · ' + (t.sessions || 0) + ' ' +
+						_('sessions') + ' · ' + (t.yields || 0) + ' ' + _('yields');
 					yieldCell.textContent = s.last_yield ?
-						'%s (%s)'.format(s.last_yield.time, s.last_yield.reason) : '-';
+						s.last_yield.time + ' (' + s.last_yield.reason + ')' : '-';
 					var warnings = [];
 					if (s.accounting_ok === false)
 						warnings.push(_('Accounting table error, no traffic is generated'));
@@ -156,7 +179,12 @@ return view.extend({
 						warnings.push(_('firewall flow_offloading is on and skews the busy detection'));
 					warnCell.textContent = warnings.length ? warnings.join('; ') : '-';
 				})
-				.catch(function() {});
+				.catch(function(err) {
+					// Surface the failure instead of leaving every row at
+					// its placeholder dash.
+					messageCell.textContent = _('Status unavailable') + ': ' +
+						((err && (err.message || String(err))) || '-');
+				});
 		}, 3);
 
 		var m = new form.Map('netalive', _('Network keep-alive'),

@@ -19,6 +19,12 @@ msgstr "计数表异常，未产生流量"
 msgid "All time"
 msgstr "总计"
 
+msgid "Status unavailable"
+msgstr "读取状态失败"
+
+msgid "Status output could not be parsed"
+msgstr "状态输出无法解析"
+
 msgid "inside"
 msgstr "当前在内"
 
@@ -252,5 +258,8 @@ msgstr "已让行（冷却）"
 msgid "firewall flow_offloading is on and skews the busy detection"
 msgstr "firewall flow_offloading 已开启，会让忙碌判定失真"
 
-msgid "↑ %s / ↓ %s, %d sessions, %d yields"
-msgstr "↑ %s / ↓ %s，会话 %d 次，让行 %d 次"
+msgid "sessions"
+msgstr "会话"
+
+msgid "yields"
+msgstr "让行"
