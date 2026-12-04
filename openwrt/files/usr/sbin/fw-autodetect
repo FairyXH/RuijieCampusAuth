@@ -1,0 +1,209 @@
+#!/bin/sh
+# Derive per-deployment settings from the running system.
+#
+# Contract: every value written here is read from the device (routes, sysfs,
+# uci, resolv.conf). If a value cannot be established, the dependent service
+# is left disabled and a log line explains why. Nothing is guessed.
+#
+# Callers:
+#   /etc/uci-defaults/zzz-autodetect     first boot
+#   /etc/hotplug.d/iface/05-autodetect   link up/down afterwards
+
+set -u
+
+TAG=fw-autodetect
+LOCK=/var/run/fw-autodetect.lock
+UPLINKS_FILE=/etc/.autodetect-uplinks
+
+log() { logger -t "$TAG" "$*" 2>/dev/null; }
+
+# Debounce: hotplug can fire several times while netifd settles.
+if [ -f "$LOCK" ]; then
+	now=$(date +%s 2>/dev/null || echo 0)
+	last=$(cat "$LOCK" 2>/dev/null || echo 0)
+	case "$last" in ''|*[!0-9]*) last=0 ;; esac
+	[ $((now - last)) -lt 5 ] && exit 0
+fi
+echo "$(date +%s 2>/dev/null || echo 0)" >"$LOCK"
+
+# 1. Primary uplink: the interface that currently owns the default route.
+#    Wait for one at first boot, but never longer than 30 s.
+waited=0
+while [ "$waited" -lt 30 ]; do
+	[ -n "$(ip -4 route show default 2>/dev/null)" ] && break
+	sleep 1
+	waited=$((waited + 1))
+done
+
+route=$(ip -4 route show default 2>/dev/null | head -n1)
+dev=$(echo "$route" | sed -n 's/.*[ ]dev \([^ ]*\).*/\1/p')
+gw=$(echo "$route" | sed -n 's/^default via \([^ ]*\).*/\1/p')
+
+# Map the device back to its logical interface without assuming a name.
+iface=""
+if [ -n "$dev" ]; then
+	iface=$(uci -q show network 2>/dev/null |
+		sed -n "s/^network\.\([^.=]*\)\.device='\([^']*\)'$/\1 \2/p" |
+		awk -v d="$dev" '$2==d{print $1; exit}')
+fi
+log "device=${dev:-none} interface=${iface:-none} gateway=${gw:-none}"
+
+# 2. Authenticator probe targets: the DNS servers handed to us, else the
+#    gateway. This is the only place the authenticator learns its targets.
+dns=$(sed -n 's/^nameserver //p' /tmp/resolv.conf.d/resolv.conf.auto 2>/dev/null |
+	head -n2)
+if [ -f /etc/config/ruijie-auth ]; then
+	uci -q delete ruijie-auth.main.connectivity_targets
+	for s in $dns; do
+		case "$s" in *:*) continue ;; esac
+		uci -q add_list ruijie-auth.main.connectivity_targets="$s:53"
+	done
+	if [ -z "$(uci -q get ruijie-auth.main.connectivity_targets)" ] && [ -n "$gw" ]; then
+		uci -q add_list ruijie-auth.main.connectivity_targets="$gw:53"
+	fi
+	uci -q commit ruijie-auth
+fi
+
+# 3. IPv6: keep AAAA answers when the uplink actually has IPv6, filter them
+#    only when it does not (Android reports "no internet" on dead AAAA).
+if ip -6 route show default 2>/dev/null | grep -q '^default'; then
+	uci -q set dhcp.@dnsmasq[0].filter_aaaa='0'
+	log "ipv6=available"
+else
+	uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
+	log "ipv6=absent"
+fi
+uci -q commit dhcp
+
+# 4. Shaper capacity. Link speed is not internet capacity, so it is written
+#    as a starting value only; shaping stays disabled until the user confirms
+#    the rate in LuCI. A guessed rate would either throttle the line or leave
+#    the queue upstream where it cannot help.
+if [ -f /etc/config/sqm ]; then
+	speed=0
+	[ -n "$dev" ] && [ -r "/sys/class/net/$dev/speed" ] &&
+		speed=$(cat "/sys/class/net/$dev/speed" 2>/dev/null)
+	case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
+	if [ "$speed" -ge 10 ]; then
+		uci -q set sqm.lan.link_speed="$speed"
+		uci -q set sqm.lan.download="$((speed * 95 / 100))"
+		uci -q set sqm.lan.upload="$((speed * 95 / 100))"
+		log "sqm=link ${speed}Mbit prefilled, enabled=$(uci -q get sqm.lan.enabled)"
+	else
+		log "sqm=link speed unknown, rates left empty"
+	fi
+	uci -q commit sqm
+fi
+
+# 5. Multi-uplink failover. mwan3 only earns its keep with two or more
+#    uplinks; a single-uplink box keeps netifd's own route.
+uplinks=""
+for sec in $(uci -q show network 2>/dev/null |
+	sed -n "s/^network\.\([^.=]*\)=interface$/\1/p"); do
+	case "$sec" in loopback|lan|wan6) continue ;; esac
+	case "$(uci -q get "network.$sec.proto")" in
+		dhcp|static|pppoe) ;;
+		*) continue ;;
+	esac
+	uplinks="$uplinks $sec"
+done
+uplinks=$(echo $uplinks | tr ' ' '\n' | sed '/^$/d' | sort -u | tr '\n' ' ' | sed 's/ $//')
+count=$(echo $uplinks | wc -w)
+
+prev=""
+[ -f "$UPLINKS_FILE" ] && prev=$(cat "$UPLINKS_FILE" 2>/dev/null)
+
+if [ "$count" -ge 2 ]; then
+	if [ "$uplinks" != "$prev" ]; then
+		# Rebuild from what exists. Section names are deterministic
+		# (if_<iface>, mbr_<iface>) so policies can reference members.
+		for old in $(uci -q show mwan3 2>/dev/null |
+			sed -n "s/^mwan3\.\([^.=]*\)=\(interface\|member\|policy\)$/\1/p"); do
+			uci -q delete "mwan3.$old"
+		done
+
+		metric=1
+		order="$iface"
+		for sec in $uplinks; do
+			[ "$sec" = "$iface" ] && continue
+			order="$order $sec"
+		done
+		for sec in $order; do
+			[ -n "$sec" ] || continue
+			uci -q set "mwan3.if_$sec=interface"
+			uci -q set "mwan3.if_$sec.name=$sec"
+			uci -q set "mwan3.if_$sec.enabled=1"
+			uci -q set "mwan3.if_$sec.family=ipv4"
+			uci -q set "mwan3.if_$sec.track_method=ping"
+			[ -n "$gw" ] && uci -q add_list "mwan3.if_$sec.track_ip=$gw"
+			uci -q set "mwan3.if_$sec.reliability=1"
+			uci -q set "mwan3.if_$sec.count=1"
+			uci -q set "mwan3.if_$sec.timeout=2"
+			uci -q set "mwan3.if_$sec.interval=5"
+			uci -q set "mwan3.if_$sec.down=3"
+			uci -q set "mwan3.if_$sec.up=2"
+			uci -q set "mwan3.if_$sec.flush_conntrack=1"
+
+			uci -q set "mwan3.mbr_$sec=member"
+			uci -q set "mwan3.mbr_$sec.interface=$sec"
+			uci -q set "mwan3.mbr_$sec.metric=$metric"
+			uci -q set "mwan3.mbr_$sec.weight=1"
+			metric=$((metric + 1))
+		done
+
+		uci -q set mwan3.policy_failover=policy
+		uci -q set mwan3.policy_failover.last_resort=unreachable
+		for sec in $order; do
+			[ -n "$sec" ] || continue
+			uci -q add_list "mwan3.policy_failover.use_member=mbr_$sec"
+		done
+		uci -q set mwan3.default_rule.use_policy=failover
+		uci -q set mwan3.default_rule.family=ipv4
+		uci -q commit mwan3
+		/etc/init.d/mwan3 restart >/dev/null 2>&1
+		log "mwan3=members($uplinks) primary=${iface:-none}"
+	fi
+	/etc/init.d/mwan3 enable >/dev/null 2>&1
+else
+	/etc/init.d/mwan3 disable >/dev/null 2>&1
+	/etc/init.d/mwan3 stop >/dev/null 2>&1
+	log "mwan3=disabled (single uplink)"
+fi
+echo "$uplinks" >"$UPLINKS_FILE"
+
+# 6. Watchdog targets: the gateway proves the last hop, a DHCP DNS server
+#    proves the resolver path. No targets means no reboot policy.
+if [ -f /etc/config/watchcat ]; then
+	hosts=""
+	[ -n "$gw" ] && hosts="$gw"
+	for s in $dns; do
+		case "$s" in *:*) continue ;; esac
+		case " $hosts " in *" $s "*) continue ;; esac
+		hosts="$hosts $s"
+	done
+	hosts=$(echo $hosts | sed 's/^ //;s/ $//')
+	uci -q delete watchcat.watchcat.pinghosts
+	if [ -n "$hosts" ]; then
+		for h in $hosts; do
+			uci -q add_list watchcat.watchcat.pinghosts="$h"
+		done
+		uci -q commit watchcat
+		/etc/init.d/watchcat enable >/dev/null 2>&1
+		/etc/init.d/watchcat restart >/dev/null 2>&1
+		log "watchcat=targets($hosts)"
+	else
+		uci -q commit watchcat
+		/etc/init.d/watchcat disable >/dev/null 2>&1
+		log "watchcat=disabled (no target known)"
+	fi
+fi
+
+# 7. DoH is deliberately left unconfigured: choosing a provider needs a
+#    reachability decision that this build cannot make without an HTTP
+#    client. LuCI ships presets; the user applies one in a single click.
+if grep -q '^option resolver_url' /etc/config/https-dns-proxy 2>/dev/null; then
+	/etc/init.d/https-dns-proxy enable >/dev/null 2>&1
+	/etc/init.d/https-dns-proxy restart >/dev/null 2>&1
+fi
+
+exit 0

@@ -1,3 +1,5 @@
+# Full tier (32 MiB+ flash, e.g. R3G NAND). Same feature set as lite plus
+# the iptables extensions UA3F needs; the R3G image adds the heavy extras.
 luci-ssl
 luci-i18n-base-zh-cn
 luci-i18n-firewall-zh-cn
@@ -19,3 +21,24 @@ luci-compat
 ip-full
 ca-bundle
 curl
+mwan3
+luci-app-mwan3
+luci-i18n-mwan3-zh-cn
+watchcat
+luci-app-watchcat
+luci-i18n-watchcat-zh-cn
+sqm-scripts
+luci-app-sqm
+luci-i18n-sqm-zh-cn
+tc-tiny
+kmod-sched-cake
+kmod-ifb
+nlbwmon
+luci-app-nlbwmon
+luci-i18n-nlbwmon-zh-cn
+miniupnpd-nftables
+luci-app-upnp
+luci-i18n-upnp-zh-cn
+luci-app-wol
+luci-i18n-wol-zh-cn
+etherwake

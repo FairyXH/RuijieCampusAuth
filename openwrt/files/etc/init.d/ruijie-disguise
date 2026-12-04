@@ -1,23 +1,35 @@
 #!/bin/sh /etc/rc.common
 
-# On-wire disguise for the R3G firmware.
+# On-wire disguise, controlled by ruijie-auth.main.disguise:
 #
-# "basic" rewrites IPv4 TTL/IPID and TCP MSS with nftables only.
-# "full" keeps those rules and also starts UA3F (NFQUEUE: TCP timestamp/window).
-# UA3F's IPID rewrite is disabled on this build: nftables sets IPID=0 in-kernel,
-# which avoids queueing every TCP packet through userspace on MT7621.
-# "off" removes the table and stops UA3F.
+#   off    nothing is touched: no nft table, no sysctl change, no UA2F/UA3F
+#   basic  nftables rewrites IPv4 TTL/IPID and TCP MSS, sysctl hides the host
+#          TCP stack defaults (this is the UA2F tier)
+#   full   basic plus UA3F started by /etc/init.d/ua3f (NFQUEUE timestamp,
+#          TCP window; IPID stays in-kernel because nftables sets it)
 #
-# The ruijie-auth ipk itself does not depend on UA3F or any kmod; this
-# service belongs to the firmware image.
+# The ruijie-auth ipk itself does not depend on this: the service belongs to
+# the firmware image and every effect is removed again when the mode is off.
 
 START=99
 
 disguise_mode() {
 	local value
 	value=$(uci -q get ruijie-auth.main.disguise 2>/dev/null)
-	[ -n "$value" ] || value=basic
+	[ -n "$value" ] || value=off
 	echo "$value"
+}
+
+apply_sysctl() {
+	sysctl -q -w net.ipv4.ip_default_ttl=128 2>/dev/null
+	sysctl -q -w net.ipv4.tcp_timestamps=0 2>/dev/null
+	sysctl -q -w net.ipv4.tcp_ecn=0 2>/dev/null
+}
+
+clear_sysctl() {
+	sysctl -q -w net.ipv4.ip_default_ttl=64 2>/dev/null
+	sysctl -q -w net.ipv4.tcp_timestamps=1 2>/dev/null
+	sysctl -q -w net.ipv4.tcp_ecn=1 2>/dev/null
 }
 
 start() {
@@ -28,6 +40,7 @@ start() {
 		return 0
 	fi
 
+	apply_sysctl
 	if command -v nft >/dev/null 2>&1; then
 		nft delete table inet ruijie 2>/dev/null
 		nft add table inet ruijie
@@ -38,7 +51,6 @@ start() {
 	fi
 
 	if [ "$mode" = "full" ]; then
-		# ua3f starts at S98; only start it here after a manual stop/reload.
 		pidof ua3f >/dev/null 2>&1 || /etc/init.d/ua3f start 2>/dev/null
 	else
 		/etc/init.d/ua3f stop 2>/dev/null
@@ -47,8 +59,8 @@ start() {
 
 stop() {
 	/etc/init.d/ua3f stop 2>/dev/null
-	command -v nft >/dev/null 2>&1 || return 0
-	nft delete table inet ruijie 2>/dev/null
+	command -v nft >/dev/null 2>&1 && nft delete table inet ruijie 2>/dev/null
+	clear_sysctl
 	return 0
 }
 

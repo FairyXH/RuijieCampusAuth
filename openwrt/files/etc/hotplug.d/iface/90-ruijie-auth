@@ -1,10 +1,14 @@
 #!/bin/sh
+# Ask the authenticator to re-read its device choice when an uplink changes.
+#
+# `device` is normally "auto", so any link event can change the answer. LAN
+# and loopback events cannot, and reloading on them would only add churn.
 
 [ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifdown" ] || exit 0
 
 case "$INTERFACE" in
-	wan|wan6|usbwan) ;;
-	*) exit 0 ;;
+	lan|loopback|wan6) exit 0 ;;
 esac
 
+[ -x /usr/sbin/ruijie-auth ] || exit 0
 /usr/sbin/ruijie-auth reload >/dev/null 2>&1 || true

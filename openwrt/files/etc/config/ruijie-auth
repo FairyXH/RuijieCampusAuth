@@ -1,5 +1,7 @@
 config auth 'main'
-	option enabled '1'
+	# Campus authentication is opt-in per deployment. The LuCI overview page
+	# enables it; nothing starts until an account and a school profile exist.
+	option enabled '0'
 	option device 'auto'
 	option auth_mode 'EAPMD5'
 	option timeout '20'
@@ -11,10 +13,9 @@ config auth 'main'
 	# reauth requests are still answered; disconnect/preemption still retries.
 	option reauth_interval '0'
 	option proactive_reauth '0'
-	# Campus auth is closed 00:00-06:00; pause automatic attempts then.
-	option quiet_window '1'
-	option quiet_start '0'
-	option quiet_end '360'
+	# Quiet hours describe one school's server schedule. Off by default; a
+	# school profile or the LuCI settings page supplies quiet_start/quiet_end.
+	option quiet_window '0'
 	option check_interval '2'
 	option retry_interval '3'
 	# SAM 直通心跳：默认关闭；仅当 SAM 直通目标可达时手动开启。
@@ -26,20 +27,15 @@ config auth 'main'
 	option discovery_cache '1'
 	option logoff_on_stop '0'
 	option pause_on_home '1'
-	# 外网探测：先并行做真实 DNS 查询 + TCP 53，任一成功即在线；
-	# 全部失败后再用 Baidu/Bing/QQ 二次确认。
-	option connectivity_domain 'www.baidu.com'
-	option connectivity_url 'https://www.baidu.com/'
-	list connectivity_fallbacks 'https://www.bing.com/'
-	list connectivity_fallbacks 'https://www.qq.com/'
+	# 外网探测：先并行做真实 DNS 查询 + TCP 53，任一成功即在线。
+	# 探测目标不内置，由 fw-autodetect 从当前上行实际下发的 DNS 填入；
+	# 取不到则回退到网关，再取不到则留空（daemon 只用 TCP 探测）。
 	option connectivity_timeout '2'
-	list connectivity_targets '223.5.5.5:53'
-	list connectivity_targets '119.29.29.29:53'
-	list connectivity_targets '180.76.76.76:53'
-	list connectivity_targets '114.114.114.114:53'
 	option dhcp_mode 'none'
 	option dhcp_timeout '30'
 	option dhcp_option82 '0'
 	option ad_timeout '120'
-	option disguise 'full'
+	# off = 不建立任何 nft 改写表；basic = TTL/MSS/IPID；full = basic + UA3F。
+	# 由 LuCI 的“伪装”页设置，默认关闭。
+	option disguise 'off'
 	option log_level 'info'

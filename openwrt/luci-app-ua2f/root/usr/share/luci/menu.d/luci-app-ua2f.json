@@ -1,0 +1,13 @@
+{
+	"admin/services/ua2f": {
+		"title": "UA2F",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "ua2f/settings"
+		},
+		"depends": {
+			"acl": [ "luci-app-ua2f" ]
+		}
+	}
+}

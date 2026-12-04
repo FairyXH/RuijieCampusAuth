@@ -1,0 +1,357 @@
+# 定制固件配件清单（R3G 全功能版 → R4A 裁剪版）
+
+> 文档性质：定制件的能力边界与体积账。不是包清单，是"功能件"清单。
+> 基线：`MiR3G_V1_Openwrt` 0.11.5 全功能镜像（2026-11-26）。
+> 体积口径：`镜像` 列为该件在 squashfs 中的占用（实测 `xz -9` 或 IPK `Size`），
+> `安装` 列为运行时解包后的占用（影响 overlay）。
+> 生成日期：2026-12-04。
+
+---
+
+## 一、基线镜像
+
+| 项 | R3G 全功能版 0.11.5 |
+|---|---|
+| 目标 | `ramips/mt7621` / `xiaomi_mi-router-3g` |
+| 内核 | 6.6.73（IB 24.10.0），backports-6.12.6 |
+| 包数 | 511（其中 kmod 254） |
+| sysupgrade | 57,457,786 B |
+| rootfs | 57,016,320 B（UBI，squashfs + overlay） |
+| 首次启动 overlay | 约 47 MiB 可用 |
+| 分区 | 128 MiB NAND，Breed / kernel1 / rootfs0 |
+| 无线 | MT7602(2.4G) + MT7612(5G)，解锁版 cfg80211 |
+
+R4A 基线（同仓库已构建，未真机验证）：
+
+| 项 | R4A 千兆版 lite 0.11.4 |
+|---|---|
+| 目标 | `ramips/mt7621` / `xiaomi_mi-router-4a-gigabit` |
+| 内核 | 6.6.73（IB 24.10.0） |
+| 包数 | 186 |
+| sysupgrade | 10,880,098 B |
+| squashfs | 7.46 MB |
+| 分区上限 | `IMAGE_SIZE` = 14,848 KiB（15,204,352 B） |
+| 闪存 | 16 MiB NOR；rootfs_data 7,995,392 B（≈7.6 MiB） |
+| 无线 | MT7603(2.4G) + MT7612(5G) |
+
+---
+
+## 二、完整定制配件（A–G）
+
+编号与后续裁剪决策一一对应。**"默认"列为出厂状态**，不是能力。
+
+### A. 认证核心
+
+| # | 配件 | 实现 | 默认 | 镜像 | 安装 |
+|---|---|---|---|---:|---:|
+| A1 | 锐捷 802.1X 认证（EAP-MD5 / PEAPv0-MSCHAPv2） | `ruijie-auth` 0.11.5 | 启用 | 1.92 MB | 8.13 MB |
+| A2 | 569B 私有尾（CRC16/XMODEM、逐字节位反转取反、MD5 链式凭据、0x17–0x7E 属性集） | 同上 | 启用 | — | — |
+| A3 | 服务器私有属性 5 段解析（GBK 消息、0x6F 布局、版本门、15B 解混淆、TLV） | 同上 | 启用 | — | — |
+| A4 | 账号池（≤5）+ 轮换 | 同上 | 关闭 | — | — |
+| A5 | 认证服务器学习/锁定 + 探测缓存 | 同上 | 启用 | — | — |
+| A6 | 静默窗口 00:00–06:00（会话内轮询，0.11.5 修复） | 同上 | 启用 | — | — |
+| A7 | 家庭网络暂停 | 同上 | 启用 | — | — |
+| A8 | WAN 自动识别 / 多选 / MAC 修改 | 同上 | 自动 | — | — |
+| A9 | 外网探测（4×DNS 并行 → TCP53 → 百度/Bing/QQ 二次确认） | 同上 | 启用 | — | — |
+| A10 | LuCI 8 页全中文 + 1MB 轮转日志 + unix socket 控制 | 同上 | 启用 | 80 KB | 80 KB |
+| A11 | CLI 18 子命令（status/log/probe/auth/logoff/pause/resume/reload/accounts/servers/discovery/mac/interfaces/profile/tail/selftest/version/daemon） | 同上 | — | 含在 A1 | 含在 A1 |
+
+> A1 的 8.13 MB 是 Go 静态二进制的解包体积；squashfs 中 1.92 MB。
+> 该件正在按 C 重写，目标 <1 MB（动态约 0.2 MB），见 `docs/PROTOCOL.md`（待产出）。
+
+### B. 防检测
+
+| # | 配件 | 实现 | 默认 | 镜像 | 安装 |
+|---|---|---|---|---:|---:|
+| B1 | UA2F（内核改 HTTP UA / TLS SNI） | `ua2f` 4.10.2 | — | 261 KB | 788 KB |
+| B2 | UA3F（NFQUEUE 改 TCP timestamp / initial window） | `ua3f` 3.7.0 | 启用 | 5.5 MB | 17.8 MB |
+| B3 | nftables 伪装：IPv4 TTL=128、TCP MSS=1460、IPID=0 | `ruijie-disguise` | `full` | 4 KB | 4 KB |
+| B4 | DoH | `https-dns-proxy` + LuCI + zh-cn | 启用 | 45 KB | 120 KB |
+| B5 | dnsmasq 强制 DoH、禁 AAAA、禁负缓存、禁 rebind 例外 | `zz-common-defaults` | 启用 | 0 | 0 |
+| B6 | UA3F 作用域限定（只拦校园上行） | `ua3f-scope` + cron | 启用 | 3 KB | 3 KB |
+| B7 | sysctl 伪装（TTL=128、关 timestamps/ECN、关 IPv6） | `90-ruijie.conf` | 启用 | 1 KB | 1 KB |
+
+> B3 在 `disguise=full` 时额外拉起 UA3F；`basic` 只保留 nft 三分项。
+> B6 依赖 B2；B2 不存在时该件没有意义。
+
+### C. 链路与上行
+
+| # | 配件 | 实现 | 默认 | 镜像 |
+|---|---|---|---|---:|
+| C1 | 链路保活（受限速哑流量，其他设备一用即让行） | `netalive` 0.4.4 + LuCI 3 页 + zh-cn | 关闭 | 1.84 MB |
+| C2 | 三级上行故障切换（`usbwan` → `wan` → `wwan`，ICMP 探测 5s/3 次，切换清 conntrack） | `mwan3` + LuCI + zh-cn | 启用 | 165 KB |
+| C3 | USB 共享 WAN（RNDIS/NCM/ECM/ipheth → `usbwan`） | `90-ruijie-usbwan` + usbnet 驱动 | 启用 | 4 KB + kmod |
+| C4 | Wi-Fi STA 上行看门狗（断连重连、IP 宽限、静默期降频、socket 恢复） | `wwan-watchdog.sh` + init | 启用 | 6 KB |
+| C5 | 断网自动重启（6h 无 ping 才重启） | `watchcat` + LuCI + zh-cn | 启用 | 11 KB |
+
+> C1 依赖 `firewall4`/nftables，不依赖 C2。
+> C2 的成员顺序由 metric 决定，默认 `usbwan(1) → wan(2) → wwan(3)`。
+> C4 只在 wireless 存在 `mode='sta'` 段时启动；无 STA 配置的板子自动跳过。
+
+### D. QoS 与统计
+
+| # | 配件 | 实现 | 默认 | 镜像 |
+|---|---|---|---|---:|
+| D1 | 按主机公平分配 + CAKE 低延迟（锚 br-lan，`dual-dsthost`/`dual-srchost`） | `sqm-scripts` + `tc-full` + `kmod-sched-cake` + `kmod-ifb` + LuCI | 启用 | 217 KB |
+| D2 | 整形随当前上行自动改容量 | `sqm-uplink-sync` + `sqm_uplinks` + cron(2min) | 启用 | 5 KB |
+| D3 | 按设备流量统计（1h 持久化） | `nlbwmon` + LuCI + chartjs + zh-cn | 启用 | 45 KB |
+| D4 | 按接口流量统计（5min 持久化、PNG 图） | `vnstat2` + `vnstati2` + LuCI + zh-cn + **`libsqlite3` + libgd/png/webp** | 启用 | **1,050 KB** |
+
+> D1 默认 85,000/55,000 kbit（100M 线实测 ~87 Mbit 有效）。MT7621 上 CAKE 关闭
+> flow-offload 后吞吐上限约 300–500 Mbps，千兆线需自行权衡。
+> D4 的体积 96% 来自 `libsqlite3-0`（548 KB）与 libgd 图形栈（366 KB），
+> 与 D3 功能重叠。
+
+### E. 服务与工具
+
+| # | 配件 | 实现 | 默认 | 镜像 |
+|---|---|---|---|---:|
+| E1 | OpenClash + mihomo 核心 + GeoSite | `luci-app-openclash` + mihomo 1.19.34 softfloat | 停止 | 10.7 MB + 核心 61 MB（rootfs） |
+| E2 | ZeroTier | `zerotier` 1.14.1 | 关闭 | ≈1.2 MB |
+| E3 | frpc 内网穿透 | `frpc` + LuCI + zh-cn | 停止 | MB 级 |
+| E4 | UPnP（nftables 后端、LAN 侧 secure mode） | `miniupnpd-nftables` + LuCI + zh-cn + libcap-ng/libmnl/libnftnl/libuuid | 启用 | 120 KB |
+| E5 | 网络唤醒 | `luci-app-wol` + zh-cn + `etherwake` | — | 11 KB |
+| E6 | 命令面板（Web 执行自定义命令） | `luci-app-commands` + zh-cn | — | 15 KB |
+| E7 | 打印服务器 | `p910nd` + `luci-app-p910nd` + `kmod-usb-printer` + hotplug | 热插拔 | 40 KB + kmod |
+| E8 | USB/IP 服务端/客户端（导出 ADB/串口/存储） | `usbip` + `usbip-server` + `usbip-client` + `usbip-share` | 监听 3240 | 90 KB |
+
+> E1 的 keep.d 只备份用户配置，核心与 GeoSite 留在只读 rootfs，升级不复制 72 MB 到 overlay。
+> E8 绑定会解绑本地驱动，手机 USB 共享会暂时断开。
+
+### F. USB 能力（R4A 无 USB 口）
+
+| # | 配件 | 实现 | 默认 | 镜像 |
+|---|---|---|---|---:|
+| F1 | 存储自动挂载（vfat/exfat/NTFS3/ext4/f2fs/Btrfs/XFS） | `20-usb-mount` + ntfs-3g/dosfstools/e2fsprogs/f2fs-tools/btrfs-progs/mkf2fs | 热插拔 | ≈2.5 MB |
+| F2 | USB 无线网卡自动注册为 radio | `91-usb-wifi` + `20-usb-wifi-slot` + 15 个固件包 | 热插拔 | ≈3 MB |
+| F3 | USB 网卡 / 手机共享 WAN | 见 C3 | 热插拔 | 含 C3 |
+| F4 | USB/IP、打印共享 | 见 E7/E8 | — | 含 E7/E8 |
+
+### G. 界面与系统
+
+| # | 配件 | 实现 | 默认 | 镜像 |
+|---|---|---|---|---:|
+| G1 | Vantage 主题 + 实时仪表盘 + 中文 | `luci-theme-vantage` + `luci-app-vantage` + zh-cn | 启用 | 150 KB |
+| G2 | LuCI 全量 + 中文 + SSL + compat | 20 个 `luci-*` | 启用 | ≈1.5 MB |
+| G3 | 首启统一下发默认值 | `zz-common-defaults` | 一次性 | 4 KB |
+| G4 | LuCI 静态资源缓存击穿 | `99-luci-cache-bust` | 一次性 | 1 KB |
+| G5 | 自定义包恢复（`/etc/custom-packages` + U 盘） | `custom-packages-restore` + `keep.d` + uci-defaults | 一次性 | 3 KB |
+| G6 | sysupgrade 保留规则 | `keep.d`（openclash/custom-packages/r3g） | — | 2 KB |
+| G7 | SQM 自愈、vnstat 库自愈、openclash keep.d 收窄 | `r3g-defaults` init + `zz-r3g-defaults` | 一次性 | 4 KB |
+| G8 | 无线频段解锁（任意国家码全信道、DFS 不等待 CAC、功率不压 EIRP） | 补丁版 `cfg80211.ko`（`source-patches/wireless-unlock/`） | 启用 | 0（替换同包） |
+| G9 | 定时任务 | `crontabs/root`（ua3f-scope 1min、sqm-uplink-sync 2min） | — | 1 KB |
+
+---
+
+## 三、基础层（非定制，但构成镜像）
+
+| 层 | 内容 | 说明 |
+|---|---|---|
+| 无线 | `wpad-mbedtls`、`wireless-regdb`、`hostapd-common`、`iw`、`iwinfo` | mbedtls 版 wpad 同时提供 AP+STA |
+| 内核模块 | 254 个（USB 全功能、板载、插件依赖、打印） | 清单 `scripts/kmods-r3g.txt` |
+| USB 固件 | 15 个（ath9k-htc、carl9170、rt2800-usb、rtl8xxxu 系列、mt7601u、r8152、brcmfmac-usb、rs9113、edgeport） | 仅 F2 使用 |
+| 文件系统 | ntfs-3g、dosfstools、e2fsprogs、f2fs-tools、f2fsck、btrfs-progs、mkf2fs | 仅 F1 使用 |
+| 基础工具 | `bash`、`curl`、`unzip`、`ethtool`、`pciutils`、`httping`、`etherwake`、`ip-full`、`ipset`、`usbutils`、`usb-modeswitch` | mwan3/诊断/UPnP 依赖 |
+| Ruby | `ruby` + 8 个子包 | 由 OpenClash 依赖链带入 |
+| 镜像工具 | `mtd`、`ubi-utils`、`fwtool`、`usign` | sysupgrade 与恢复 |
+
+---
+
+## 四、已知文档偏差（待修）
+
+1. README 称 ZeroTier 带"本机 LuCI 页面"，但 0.11.5 manifest 只有 `zerotier` daemon，
+   没有 `luci-app-zerotier`，`files/` 中也没有对应页面。实际应在 CLI 配置。
+2. README 称 Vantage 主题为"轻量"，实际 457 KB（解包），属于轻；与"视觉重"不冲突。
+
+---
+
+## 五、硬编码审计（2026-12-04）
+
+原则：**任何部署环境的假设都不得写死。要么留空由首次探测填入，要么不启用依赖它的服务。**
+R3G 与 R4A 同时适用。
+
+### 5.1 必须去掉的写死项
+
+| # | 位置 | 写死内容 | 问题 | 改为 |
+|---|---|---|---|---|
+| H1 | `zz-common-defaults` / `zz-r3g-defaults` | `ruijie-auth.main.device='wan'` | 包默认本来是 `auto`（认证器自带 WAN 自动识别），被首启脚本覆盖回单网口假设 | 保留 `auto`；探测脚本只补候选列表，不改 device |
+| H2 | `zz-common-defaults` | 探测 domain/url = baidu，fallbacks = bing/qq | 探测目标绑定中国站点 | 留空；只做 DNS + TCP 两层，HTTP 二次确认改为可配置、默认空 |
+| H3 | `/etc/config/ruijie-auth` | `connectivity_targets` = 223.5.5.5 等 4 个 CN DNS | 同上 | 留空；运行时取 WAN 的 DHCP DNS，取不到才用通用公共集 |
+| H4 | `zz-common-defaults` / `zz-r3g-defaults` | 静默窗口 0–360 默认开启 | 某校时间表，不是通用行为 | 默认 `quiet_window=0`；由学校档案 `quiet_start/end` 驱动 |
+| H5 | `zz-common-defaults` | DoH bootstrap `119.29.29.29,223.5.5.5`、resolver `doh.pub` | 绑定单一地区 DNS 服务商 | 留空；首启探测候选 DoH，成功才写入 |
+| H6 | `zz-common-defaults` | `dhcp.filter_aaaa='1'` | IPv6 可用网络会被误伤 | 默认 0；仅检测到 WAN 无 IPv6 时开启 |
+| H7 | `zz-r3g-defaults` / `mwan3` | 成员 `wan/usbwan/wwan` + metric 2/1/3 + `wan.metric=20` | R3G 的 USB 拓扑 | 首启按实际逻辑接口生成成员；不存在的不建 |
+| H8 | `zz-r3g-defaults` | mwan3 `track_ip` = 223.5.5.5 / 119.29.29.29 | CN 公共 DNS | 优先用该接口网关；网关不可 ping 时降级为链路状态 |
+| H9 | `sqm` + `sqm_uplinks` + `zz-r3g-defaults` | 85/55、95/95、三组 uplink 容量；且 section 名 `lan` 与 `wan` 互相冲突 | 速率是链路假设；两套配置矛盾 | 单一 section（锚 br-lan）；速率首启按链路协商速率探测，探测不到**不启用**整形 |
+| H10 | `watchcat` | `pinghosts` = 223.5.5.5 / 119.29.29.29 | CN 公共 DNS | 用默认网关；网关不可达时用通用回退 |
+| H11 | `90-ruijie.conf` | 全局禁用 IPv6 | 环境假设，且与 H6 重叠 | 默认不写；改为可选开关 |
+| H12 | `zz-r3g-defaults` | `sqm.wan.*` 设 95000 并 `disable` 服务 | 与 `/etc/config/sqm` 的 br-lan 方案冲突，**R3G 上 SQM 实际从未生效** | 统一为一套：br-lan + 探测速率 + 明确的 enabled 策略 |
+
+### 5.2 保留的常量（协议或行为参数，与环境无关）
+
+- `ruijie-disguise`：TTL=128、MSS=1460、IPID=0 —— 这是伪装目标值本身
+- `wwan-watchdog`：3s / 60s / 30s / 6s —— 重连节奏，非环境假设
+- `flow_offloading=0` —— nft 改写的技术前提
+- `uhttpd` 监听 `0.0.0.0` —— 启动时序修复
+- `nlbwmon` 目录与 1h 提交、`usbipd` 3240、`p910nd` 9100 —— 标准端口/路径
+
+### 5.3 已符合的
+
+- `/etc/config/ruijie-auth` 的 `device 'auto'`（H1 是首启脚本把它改坏的）
+- 认证器自身实现 WAN 多选与自动识别
+
+### 5.4 自动探测脚本设计（`zz-autodetect`）
+
+只做五件事，探测失败一律留空、不启服务：
+
+1. **等 WAN 拿到地址**（最多 30 s，取默认路由）
+2. **上行识别**：默认路由 → `ubus call network.interface dump` → 逻辑接口名 → 写 mwan3 成员（有几个写几个）
+3. **链路速率**：`/sys/class/net/<dev>/speed`；Wi-Fi/未知则留空，SQM 保持禁用
+4. **DNS/DoH**：先取 DHCP 下发的 DNS；DoH 候选逐个 3 s 探测，成功才写
+5. **写标记** `/etc/.autodetect-done`，只在首次或接口集合变化时重跑
+
+### 5.5 ZeroTier 手动安装的前提（R4A）
+
+| 项 | 事实 |
+|---|---|
+| `/dev/net/tun` | **R4A 当前不存在**；需先装 `kmod-tun`（26,506 B） |
+| 包 | `zerotier 1.14.1-r3`，ipk 501,233 B，安装 1,064,960 B |
+| 依赖 | `kmod-tun`、`ip`、`libminiupnpc`、`libnatpmp1`、`libatomic1`、`libstdcpp6` |
+| 空间 | overlay 7.6 MiB，装完约剩 6 MiB |
+| 身份 | `/var/lib/zerotier-one` 在 tmpfs，**sysupgrade 会丢节点 ID**；如需保留，加 `/lib/upgrade/keep.d/zerotier` |
+| feed | 镜像已配 24.10.0 官方源，`opkg update && opkg install zerotier kmod-tun` 即可 |
+
+R3G 镜像已含 `kmod-tun`，无需额外准备。
+
+# 附录 A：R3G 全量配件状态
+
+| 分类 | 件 | R3G |
+|---|---|---|
+| A | A1–A11 认证全栈 | 全有（UA3F 档） |
+| B | B1 UA2F | 无（R3G 走 B2） |
+| B | B2 UA3F | 有，`full` |
+| B | B3–B7 | 全有 |
+| C | C1 netalive | **无（0.11.5 未编入）** |
+| C | C2–C5 | 全有 |
+| D | D1–D4 | 全有 |
+| E | E1–E8 | 全有 |
+| F | F1–F4 | 全有 |
+| G | G1–G9 | 全有 |
+
+---
+
+# 附录 B：R4A 裁剪决策
+
+决策来源：用户 2026-12-04 指定。
+
+| 分类 | 决定 | 具体 |
+|---|---|---|
+| A | 全留 | A1–A11 |
+| B | 砍 B2 | 保留 B1（UA2F）、B3、B4、B5、B6、B7；**删除 UA3F 与 ua3f-scope** |
+| C | 留 C1、C2、C4、C6 | 保留 netalive、mwan3、STA 看门狗、watchcat；砍 C3（USB 共享 WAN） |
+| D | 留 D1–D3 | 砍 D4 vnstat（1.05 MB，与 D3 功能重叠）；`tc` 选 `tc-tiny` |
+| E | 留 E4、E5 | 保留 UPnP、WoL；砍 E1 OpenClash、E2 ZeroTier、E3 frpc、E6 commands、E7 打印、E8 USB/IP |
+| F | 全砍 | F1–F4（无 USB 口） |
+| G | 砍 G5 | 保留 G1–G4、G6–G9；删除 `custom-packages` 恢复链 |
+
+### 编号勘误
+
+原始清单 C 段只有 C1–C5（C5 = watchcat）。指定的"C6"在清单中不存在，
+按 **watchcat（原 C5）** 处理。若 C6 另有所指，需更正。
+
+---
+
+# 附录 C：R4A 体积账
+
+基线 10,880,098 B；上限 15,204,352 B（14,848 KiB）。
+
+| 增量项 | 类型 | 体积 |
+|---|---|---:|
+| C1 netalive 0.4.4（Go，squashfs） | 新增 | +1,840,000 |
+| C2 mwan3 + LuCI + i18n + iptables 栈 | 新增 | +165,000 |
+| C6 watchcat + LuCI + i18n | 新增 | +11,000 |
+| D1 SQM（sqm-scripts/tc-tiny/cake/ifb/sched-core） | 新增 | +217,000 |
+| D3 nlbwmon + LuCI + chartjs | 新增 | +45,000 |
+| ~~D4 vnstat~~ | 砍 | 0 |
+| E4 UPnP + 依赖库 | 新增 | +120,000 |
+| E5 WoL + etherwake | 新增 | +11,000 |
+| G1 Vantage 四包 | 新增 | +150,000 |
+| G8 解锁 cfg80211 | 替换 | ±0 |
+| A/B/G 其余 | 已在 lite 或纯脚本 | 0 |
+| **增量合计** | | **≈2,676,000** |
+| **预计镜像** | | **≈13,556,000** |
+| **余量** | | **≈1,648,000（12.1%）** |
+
+风险：这是用 IPK `Size`（gzip）估算 squashfs（xz）增长，误差约 ±15%。
+最终数字必须由一次真实构建确认。
+
+可回旋空间：
+
+| 措施 | 省出 | 余量变为 |
+|---|---:|---:|
+| 砍 D4 vnstat（已采纳） | 1,050,000 | ≈12.1% |
+| `tc-full` → `tc-tiny`（已采纳） | 24,000（实测，不是 130 KB） | +0.02 MB |
+| netalive 转 C 后 | ≈1,700,000 | ≈20% |
+| 认证器转 C 后 | ≈1,500,000 | ≈30% |
+
+结论：**按当前选择余量 12.1%，可以装；两条 C 版落地后余量过 30%，空间不再是指标。**
+D4 已砍，`tc-tiny` 已采纳（与 R3G 一致）。
+
+---
+
+# 附录 D：决策状态与待确认
+
+已确定（2026-12-04）：
+
+| 项 | 结论 |
+|---|---|
+| D4 vnstat | 砍 |
+| `tc` 变体 | `tc-tiny`（与 R3G 一致） |
+| G8 无线解锁 | R4A 与 R3G 均全开 |
+| 硬编码 | 全部按 §5.1 去除，R3G 同步改造 |
+| ZeroTier | 不预装，保留手动安装能力 |
+| netalive | 编入 R3G 与 R4A |
+
+仍待确认：
+
+1. C6 是否即 watchcat（原 C5）——当前按 watchcat 处理。
+2. `zz-autodetect` 是否与本次 R4A 构建同期落地，还是先出 R4A 再回改 R3G。
+3. ZeroTier 的 `/lib/upgrade/keep.d/zerotier` 是否预置（预置后升级保留节点 ID）。
+4. H4 静默窗口默认关闭——是否影响现有校园部署的即用性（需要学校档案补齐时间表）。
+
+---
+
+# 附录 E：实施状态（2026-12-04）
+
+## E.1 新增
+
+| 文件 | 作用 |
+|---|---|
+| `openwrt/files/usr/sbin/fw-autodetect` | 拓扑探测：主上行、探测目标、IPv6、SQM 预填、mwan3 成员、watchdog 目标 |
+| `openwrt/files/boards/common/etc/uci-defaults/zzz-autodetect` | 首启调用探测（排序最后） |
+| `openwrt/files/etc/hotplug.d/iface/05-autodetect` | 上行 up/down 后补跑探测（5s 去抖） |
+| `openwrt/luci-app-ua2f/` | UA2F 的 LuCI 页 + ACL + 菜单 + 中文词条 |
+| `openwrt/scripts/build-ipk-ua2f.sh` | 打 `all` 架构的 UA2F 前端 ipk |
+
+## E.2 改造
+
+| 文件 | 变化 |
+|---|---|
+| `files/boards/common/etc/uci-defaults/zz-common-defaults` | 去全部环境假设；校园功能默认关；探测目标/DNS/速率不写 |
+| `files/boards/xiaomi_mi-router-3g/etc/uci-defaults/zz-r3g-defaults` | 只保留整机专属项；删除 mwan3/SQM/IPv6 的写死；增加 ZeroTier keep.d |
+| `files/etc/config/ruijie-auth` | `enabled=0`、`disguise=off`、静默窗口关、探测目标清空 |
+| `files/etc/config/sqm` | 单段 `lan` 锚 br-lan；速率留空；`enabled=0` |
+| `files/etc/config/sqm_uplinks` | 清空，只留示例 |
+| `files/etc/config/mwan3` | 只留 globals + default_rule；成员由探测生成 |
+| `files/etc/config/watchcat` | `pinghosts` 留空，由探测填 |
+| `files/etc/sysctl.d/90-ruijie.conf` | 去掉 IPv6 全局禁用 |
+| `files/etc/init.d/ruijie-disguise` | 模式 off 时不改 sysctl；basic/full 时应用并在 stop 时还原 |
+| `files/etc/hotplug.d/iface/90-ruijie-auth` | 不再写死 wan/usbwan，任意上行事件触发 reload |
+| `scripts/build-target.sh` | 包清单过滤注释；UA2F LuCI；`THEME=vantage` 开关；探测脚本入 overlay |
+| `scripts/build-image.sh` | 复制 `boards/common`；加入 netalive；权限修正 |
+| `scripts/packages/lite.txt` / `standard.txt` | 加入 mwan3 / SQM(tc-tiny) / nlbwmon / UPnP / WoL / watchcat |
+| `scripts/profiles/xiaomi_mi-router-4a-gigabit{,-v2}.env` | `THEME=vantage` |
+
+## E.3 版本
+
+本次构建版本号 `0.12.0`，用于与 0.11.5 区分。

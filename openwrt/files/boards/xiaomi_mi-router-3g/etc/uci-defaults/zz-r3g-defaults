@@ -1,166 +1,13 @@
 #!/bin/sh
-
-# First-boot defaults for the R3G full image.
+# First-boot defaults specific to the full-featured image (R3G class).
 #
-# Everything that can work without user credentials is enabled here:
-# campus authentication/disguise, DoH, uplink failover, SQM, traffic
-# accounting and UPnP. OpenClash and frpc stay installed but stopped until
-# a subscription or server is configured, so an unattended router never
-# retries a placeholder endpoint forever.
-#
-# The zz- prefix makes this run after every package uci-defaults script,
-# including luci-openclash and luci-ua3f.
+# Only things that exist solely in this image belong here. Anything a
+# small-flash build also needs lives in boards/common; anything that depends
+# on the deployment (uplink names, speeds, DNS, IPv6) is derived at runtime
+# by /usr/sbin/fw-autodetect.
 
-for service in ua3f ruijie-disguise ruijie-auth https-dns-proxy \
-	mwan3 nlbwmon vnstat miniupnpd upnpd p910nd watchcat usbipd; do
-	[ -x "/etc/init.d/$service" ] && /etc/init.d/"$service" enable
-done
-
-# SQM stays off by default; see /etc/config/sqm for the measured tradeoff.
-# Left unregistered so a fresh flash does not start shaping the link.
-
-# These two need external configuration before they are useful.
-for service in openclash frpc; do
-	[ -x "/etc/init.d/$service" ] && {
-		/etc/init.d/"$service" stop
-		/etc/init.d/"$service" disable
-	}
-done
-
-# Chinese LuCI by default; users can switch back to auto/English in LuCI.
-uci -q set luci.main.lang='zh_cn'
-uci -q commit luci
-
-# The R3G campus port is always the logical wan interface. "auto" can pick
-# the USB tethering eth1 as soon as a phone is plugged in, which pauses the
-# real campus authentication. Pin it once; users can still change it later.
-if [ -f /etc/config/ruijie-auth ]; then
-	uci -q set ruijie-auth.main.device='wan'
-	# A healthy session is never re-authenticated on a timer. Disconnects
-	# still use the aggressive preempt/retry path.
-	uci -q set ruijie-auth.main.reauth_interval='0'
-	uci -q set ruijie-auth.main.proactive_reauth='0'
-	# Campus auth server is off 00:00-06:00.
-	uci -q set ruijie-auth.main.quiet_window='1'
-	uci -q set ruijie-auth.main.quiet_start='0'
-	uci -q set ruijie-auth.main.quiet_end='360'
-	# Probe: real DNS queries + TCP 53, then Baidu/Bing/QQ confirmation.
-	uci -q set ruijie-auth.main.connectivity_domain='www.baidu.com'
-	uci -q set ruijie-auth.main.connectivity_url='https://www.baidu.com/'
-	uci -q delete ruijie-auth.main.connectivity_fallbacks
-	uci -q add_list ruijie-auth.main.connectivity_fallbacks='https://www.bing.com/'
-	uci -q add_list ruijie-auth.main.connectivity_fallbacks='https://www.qq.com/'
-	uci -q set ruijie-auth.main.connectivity_timeout='2'
-	uci commit ruijie-auth
-	/etc/init.d/ruijie-auth reload >/dev/null 2>&1 || true
-fi
-
-# Bind the web UI to all addresses. Binding 10.0.0.1 directly makes uhttpd
-# exit with "Address not available" when it starts before the LAN address
-# exists; the firewall still rejects WAN-side input.
-uci -q set uhttpd.main.listen_http='0.0.0.0:80'
-uci -q set uhttpd.main.listen_https='0.0.0.0:443'
-uci commit uhttpd
-/etc/init.d/uhttpd restart >/dev/null 2>&1 || true
-
-# Put the USB tethering and Wi-Fi STA interfaces into the existing wan
-# firewall zone. Both names are referenced by mwan3 but only appear when
-# the corresponding uplink is actually configured.
-wan_zone=$(uci show firewall 2>/dev/null | \
-	sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name='wan'$/\1/p" | head -n1)
-if [ -n "$wan_zone" ]; then
-	for net in usbwan wwan; do
-		uci -q del_list "firewall.$wan_zone.network=$net"
-		uci -q add_list "firewall.$wan_zone.network=$net"
-	done
-	uci commit firewall
-fi
-
-# Uplink rules are IPv4-only; the IPv6 policy stays unreachable because
-# IPv6 is disabled in sysctl. Forcing this also fixes upgrades where the
-# old /etc/config/mwan3 is preserved from the overlay.
-if [ -f /etc/config/mwan3 ]; then
-	uci -q set mwan3.default_rule.family='ipv4'
-	# mwan3 only reads use_policy. A stale 'policy' option leaves
-	# mwan3_rules empty, so traffic keeps the netifd default route and
-	# follows a tracked-down uplink instead of failing over.
-	uci -q delete mwan3.default_rule.policy
-	uci -q set mwan3.default_rule.use_policy='failover'
-	# HTTP 204 trackers flap on this campus network; use stable ICMP targets
-	# so flush_conntrack does not reset every client every ~30 seconds.
-	for uplink in wan usbwan wwan; do
-		uci -q set mwan3.$uplink.track_method='ping'
-		uci -q delete mwan3.$uplink.httping_ssl
-		uci -q delete mwan3.$uplink.track_ip
-		uci -q add_list mwan3.$uplink.track_ip='223.5.5.5'
-		uci -q add_list mwan3.$uplink.track_ip='119.29.29.29'
-		uci -q set mwan3.$uplink.reliability='1'
-		uci -q set mwan3.$uplink.count='1'
-		uci -q set mwan3.$uplink.timeout='2'
-		uci -q set mwan3.$uplink.interval='5'
-		uci -q set mwan3.$uplink.failure_interval='3'
-		uci -q set mwan3.$uplink.recovery_interval='3'
-		uci -q set mwan3.$uplink.down='3'
-		uci -q set mwan3.$uplink.up='2'
-	done
-	# Preferred egress is the phone tether; the campus link is the fallback.
-	# The member section names are historical, the metric option ranks them.
-	uci -q set mwan3.usbwan_m2_w1.metric='1'
-	uci -q set mwan3.wan_m1_w1.metric='2'
-	uci commit mwan3
-	/etc/init.d/mwan3 restart >/dev/null 2>&1 || true
-fi
-
-# Keep the netifd main-table metrics aligned with the mwan3 order so traffic
-# that never reaches the mwan3 rules still leaves through the tether. The USB
-# hotplug sets usbwan.metric on creation; wan needs the higher metric here.
-uci -q set network.wan.metric='20'
-if [ -n "$(uci -q get network.usbwan)" ]; then
-	uci -q set network.usbwan.metric='10'
-fi
-uci commit network
-
-# SQM parameters are easy to lose across sysupgrade because the old overlay
-# config wins over the image file. Keep the parameters in sync but leave the
-# queue disabled: CAKE costs ~35-40 Mbit on the MT7621, and throughput was
-# chosen over shaping on this link. Enable it in LuCI when latency matters.
-if [ -f /etc/config/sqm ]; then
-	uci -q set sqm.wan.enabled='0'
-	uci -q set sqm.wan.interface='wan'
-	uci -q set sqm.wan.download='95000'
-	uci -q set sqm.wan.upload='95000'
-	uci -q set sqm.wan.qdisc='cake'
-	uci -q set sqm.wan.script='piece_of_cake.qos'
-	uci -q set sqm.wan.qdisc_advanced='0'
-	uci -q set sqm.wan.qdisc_really_really_advanced='1'
-	uci -q set sqm.wan.iqdisc_opts='dual-dsthost'
-	uci -q set sqm.wan.eqdisc_opts='dual-srchost'
-	uci -q set sqm.wan.linklayer='ethernet'
-	uci -q set sqm.wan.overhead='0'
-	uci commit sqm
-	/etc/init.d/sqm stop >/dev/null 2>&1 || true
-	/etc/init.d/sqm disable >/dev/null 2>&1 || true
-fi
-
-# UA3F connection-level desync. reorder is the aggressive half of the
-# disguise (it shuffles the first packets of new 80/443 flows) and ua3f-scope
-# narrows every UA3F queue to the campus uplink, so it never touches other
-# uplinks. inject breaks HTTPS on this campus network and stays off.
-if [ -f /etc/config/ua3f ]; then
-	uci -q set ua3f.main.desync_reorder='1'
-	uci -q set ua3f.main.desync_reorder_bytes='1500'
-	uci -q set ua3f.main.desync_reorder_packets='8'
-	uci -q set ua3f.main.desync_inject='0'
-	uci -q set ua3f.main.desync_inject_ttl='3'
-	uci -q set ua3f.main.desync_ports='80,443'
-	uci commit ua3f
-	/etc/init.d/ua3f restart >/dev/null 2>&1 || true
-fi
-
-# OpenClash: redir-host with DNS hijacking off, so dnsmasq + https-dns-proxy
-# stay in charge of DNS. The bundled mihomo core lives in /etc/openclash/core,
-# which is only used when small_flash_memory is 0. core_version stays 0 so
-# OpenClash does not try to download a core on first start.
+# OpenClash needs a core that ships in the rootfs; keep it stopped and stop
+# it from downloading anything before a subscription exists.
 if [ -f /etc/config/openclash ]; then
 	uci -q set openclash.config.enable='0'
 	uci -q set openclash.config.operation_mode='redir-host'
@@ -173,31 +20,31 @@ if [ -f /etc/config/openclash ]; then
 	uci -q set openclash.config.intranet_allowed='1'
 	uci -q set openclash.config.router_self_proxy='1'
 	uci -q set openclash.config.auto_update='0'
-	uci commit openclash
-
-	# luci-openclash registers a firewall include pointing at
-	# /var/etc/openclash.include, a file that only exists while OpenClash
-	# runs. Leaving it registered with the service stopped makes fw4 fail
-	# to load its ruleset on the next reload. The OpenClash init script
-	# re-adds the include when the user enables the service.
+	uci -q commit openclash
+	# luci-openclash registers a firewall include whose file only exists
+	# while the service runs; a stale include makes fw4 fail to load.
 	uci -q delete firewall.openclash
-	uci commit firewall
+	uci -q commit firewall
 fi
 
-# UPnP: LAN side only, secure mode. The external interface is left dynamic
-# so it follows whichever uplink mwan3 currently prefers.
-if [ -f /etc/config/upnpd ]; then
-	uci -q set upnpd.config.enabled='1'
-	uci -q set upnpd.config.enable_upnp='1'
-	uci -q set upnpd.config.enable_natpmp='1'
-	uci -q set upnpd.config.secure_mode='1'
-	uci -q set upnpd.config.internal_iface='lan'
-	uci commit upnpd
+for service in openclash frpc; do
+	[ -x "/etc/init.d/$service" ] && {
+		/etc/init.d/"$service" stop
+		/etc/init.d/"$service" disable
+	}
+done
+
+# USB/IP server: LAN-side export, standard port.
+if [ -f /etc/config/usbipd ]; then
+	uci -q set usbipd.server.enable='1'
+	uci -q set usbipd.server.port='3240'
+	uci -q set usbipd.server.ipv4='1'
+	uci -q set usbipd.server.ipv6='0'
+	uci -q commit usbipd
 fi
 
-# Traffic accounting must live on the overlay, not /var (tmpfs). vnstat
-# saves every 15 minutes instead of the default 5 to spare the NAND, and
-# nlbwmon already commits only once per day.
+# vnstat keeps its database on the overlay (NAND, not tmpfs) and saves less
+# often to spare writes. Only this image ships vnstat.
 if [ -f /etc/vnstat.conf ]; then
 	mkdir -p /etc/vnstat
 	sed -i \
@@ -207,29 +54,11 @@ if [ -f /etc/vnstat.conf ]; then
 		-e 's|^SaveInterval .*|SaveInterval 5|' \
 		/etc/vnstat.conf
 fi
-if [ -f /etc/config/nlbwmon ]; then
-	mkdir -p /etc/nlbwmon
-	uci -q set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
-	uci -q set nlbwmon.@nlbwmon[0].commit_interval='1h'
-	uci -q commit nlbwmon
-fi
 
-# USB/IP server: LAN-side export of USB devices (adb, serial, storage).
-if [ -f /etc/config/usbipd ]; then
-	uci -q set usbipd.server.enable='1'
-	uci -q set usbipd.server.port='3240'
-	uci -q set usbipd.server.ipv4='1'
-	uci -q set usbipd.server.ipv6='0'
-	uci commit usbipd
-fi
-
-# IPv6 is disabled in sysctl, so an AAAA answer is a dead end for clients:
-# Android in particular treats the unreachable v6 address as a broken
-# connection and reports "no internet" while IPv4 works fine.
-if [ -f /etc/config/dhcp ]; then
-	uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
-	uci commit dhcp
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
-fi
+# Keep the ZeroTier node identity across sysupgrade (it lives on tmpfs).
+mkdir -p /lib/upgrade/keep.d
+cat >/lib/upgrade/keep.d/zerotier <<'EOF'
+/var/lib/zerotier-one
+EOF
 
 exit 0

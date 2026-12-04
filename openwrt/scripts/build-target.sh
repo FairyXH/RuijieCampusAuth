@@ -70,11 +70,34 @@ if [ "$UA" != "none" ]; then
 	[ -f "$UA_IPK" ] || { echo "missing $UA_IPK" >&2; exit 2; }
 fi
 
+# UA2F has no upstream LuCI app; ship ours so the feature is usable and
+# translated from the web UI instead of uci-only.
+UA2F_LUCI=
+if [ "$UA" = "ua2f" ]; then
+	UA2F_LUCI_VERSION=${UA2F_LUCI_VERSION:-1.0.0}
+	VERSION="$UA2F_LUCI_VERSION" sh "$ROOT/scripts/build-ipk-ua2f.sh"
+	UA2F_LUCI="$OUT/ipk/luci-app-ua2f_${UA2F_LUCI_VERSION}_all.ipk"
+	[ -f "$UA2F_LUCI" ] || { echo "missing $UA2F_LUCI" >&2; exit 2; }
+fi
+
+# Optional LuCI theme; the vendor packages are architecture independent.
+THEME_IPKS=
+if [ "${THEME:-none}" = "vantage" ]; then
+	for name in luci-theme-vantage luci-i18n-vantage-theme-zh-cn \
+		luci-app-vantage luci-i18n-vantage-zh-cn; do
+		ipk=$(ls "$ROOT"/vendor/${name}_*.ipk 2>/dev/null | head -n1)
+		[ -n "$ipk" ] || { echo "missing vendor package: $name" >&2; exit 2; }
+		THEME_IPKS="$THEME_IPKS $ipk"
+	done
+fi
+
 PKG_FILE="$ROOT/scripts/packages/${TIER}.txt"
 [ -f "$PKG_FILE" ] || { echo "missing $PKG_FILE" >&2; exit 2; }
-PACKAGES=$(tr '\n' ' ' <"$PKG_FILE")
+# Comments and blank lines are documentation only; opkg must never see them.
+PACKAGES=$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$PKG_FILE" | tr '\n' ' ')
 [ -n "$UA_IPK" ] && PACKAGES="$PACKAGES $UA_IPK"
-PACKAGES="$PACKAGES $AUTH_IPK ${EXTRA_PACKAGES:-}"
+[ -n "$UA2F_LUCI" ] && PACKAGES="$PACKAGES $UA2F_LUCI"
+PACKAGES="$PACKAGES $AUTH_IPK${THEME_IPKS} ${EXTRA_PACKAGES:-}"
 
 # Files overlay: generic + board-specific.
 STAGE="$OUT/stage/$PROFILE"
@@ -85,11 +108,17 @@ mkdir -p "$STAGE"
 # ua3f-scope, custom-packages).
 for p in \
 	etc/config/ruijie-auth \
+	etc/config/sqm \
+	etc/config/sqm_uplinks \
+	etc/config/mwan3 \
+	etc/config/watchcat \
 	etc/init.d/ruijie-auth \
 	etc/init.d/ruijie-disguise \
 	etc/hotplug.d/iface/90-ruijie-auth \
+	etc/hotplug.d/iface/05-autodetect \
 	etc/hotplug.d/net/90-ruijie-usbwan \
 	etc/sysctl.d/90-ruijie.conf \
+	usr/sbin/fw-autodetect \
 	etc/uci-defaults/99-luci-cache-bust; do
 	mkdir -p "$STAGE/$(dirname "$p")"
 	cp -a "$ROOT/files/$p" "$STAGE/$p"
@@ -103,6 +132,13 @@ fi
 if [ -n "${EXTRA_FILES:-}" ]; then
 	cp -a "$EXTRA_FILES/." "$STAGE/"
 fi
+
+# Overlay files copied by hand lose their mode; the detector and the hotplug
+# handler must stay executable.
+chmod 0755 "$STAGE/usr/sbin/fw-autodetect" \
+	"$STAGE/etc/hotplug.d/iface/05-autodetect" \
+	"$STAGE/etc/hotplug.d/iface/90-ruijie-auth" 2>/dev/null || true
+chmod 0755 "$STAGE"/etc/uci-defaults/zz* 2>/dev/null || true
 
 cd "$IB"
 mkdir -p "$IB/tmp"

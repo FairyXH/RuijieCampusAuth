@@ -1,9 +1,14 @@
-# Reboot only after six hours without a successful ping. This is long
-# enough that a campus outage or a late-night maintenance window does not
-# trigger a reboot loop, but short enough to recover a wedged router.
+# Reboot only after a long continuous outage, so a maintenance window or an
+# ISP hiccup does not cause a reboot loop while a wedged router still
+# recovers.
+#
+# `pinghosts` is empty on purpose: fw-autodetect fills it with the default
+# gateway and the DNS servers the uplink actually handed out. If no target
+# can be derived, watchcat stays disabled instead of pinging an address that
+# may not exist on this network.
+
 config watchcat
 	option period '6h'
 	option mode 'ping_reboot'
-	option pinghosts '223.5.5.5 119.29.29.29'
 	option pingperiod '60'
 	option forcedelay '30'

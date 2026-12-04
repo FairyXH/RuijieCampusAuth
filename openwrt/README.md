@@ -50,6 +50,23 @@ openwrt/
     po2lmo.py                  把 .po 编译成 LuCI 的 .lmo
 ```
 
+## 机型分档
+
+以 **128 MiB 闪存**为分界线，同一份源码出两种镜像：
+
+| 机型 | 档位 | 构建入口 | 特征 |
+|---|---|---|---|
+| R3G（128 MiB NAND）及更大 | **完整版** | `build-image.sh` | UA3F、OpenClash+mihomo、ZeroTier、frpc、Vantage、vnstat、USB 全家桶 |
+| R4A（16 MiB NOR）及同级 | **精简版** | `build-target.sh` + `profiles/*.env` | UA2F、SQM/SQM 同步、nlbwmon、UPnP、WoL、mwan3、watchcat、Vantage、无线解锁 |
+
+判断依据是**可用镜像分区**，不是闪存标称容量：R3G 的 `IMAGE_SIZE` 足够容纳
+完整版，R4A 的上限是 14,848 KiB。落在这条线以下的一律走精简版，不要试图
+往 16 MiB 机型塞 UA3F（安装后 17.8 MB）。
+
+两种镜像共用同一套首启逻辑：校园功能默认关闭，网络参数（上行、速率、
+DNS、IPv6）全部由 `fw-autodetect` 从运行中的系统推导，配置里不写死
+任何地址或链路假设。
+
 ## 产物镜像
 
 预编译产物按 OpenWrt 原生层级组织，便于本地 opkg 源或文件服务器直接发布：

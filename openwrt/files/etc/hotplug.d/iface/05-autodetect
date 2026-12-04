@@ -1,0 +1,16 @@
+#!/bin/sh
+# Re-run topology detection whenever an uplink changes state.
+#
+# The detector derives interface names, probe targets, IPv6 policy, shaper
+# prefill and mwan3 members from the live system, so a cable swap or a new
+# STA uplink is picked up without touching config by hand.
+
+[ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifdown" ] || exit 0
+
+case "$INTERFACE" in
+	lan|loopback|wan6) exit 0 ;;
+esac
+
+[ -x /usr/sbin/fw-autodetect ] || exit 0
+/usr/sbin/fw-autodetect
+exit 0

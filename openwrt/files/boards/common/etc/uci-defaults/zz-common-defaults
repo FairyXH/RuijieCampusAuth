@@ -1,89 +1,107 @@
 #!/bin/sh
+# Shared first-boot defaults for every image built from this tree.
+#
+# Rules for this file:
+#   - nothing here may encode an address, a link speed, a DNS provider, an
+#     uplink name or a school schedule
+#   - campus features start disabled; /usr/sbin/fw-autodetect fills in what
+#     the running system can prove
+#   - everything written here is visible and overridable in LuCI
 
-# Shared first-boot defaults for matrix-built images (lite/standard tiers).
-# Board-specific overlays are applied after this file and can override it.
-
+# Chinese UI by default; users can change it in System -> Language.
 uci -q set luci.main.lang='zh_cn'
 uci -q commit luci
 
-# The campus uplink is the logical wan interface on all Wave 1 targets.
-# "auto" can pick a USB tether as soon as a phone is plugged in.
-uci -q set ruijie-auth.main.device='wan'
-uci -q set ruijie-auth.main.reauth_interval='0'
-uci -q set ruijie-auth.main.proactive_reauth='0'
-uci -q set ruijie-auth.main.quiet_window='1'
-uci -q set ruijie-auth.main.quiet_start='0'
-uci -q set ruijie-auth.main.quiet_end='360'
-uci -q set ruijie-auth.main.heartbeat='0'
-uci -q set ruijie-auth.main.connectivity_domain='www.baidu.com'
-uci -q set ruijie-auth.main.connectivity_url='https://www.baidu.com/'
-uci -q set ruijie-auth.main.connectivity_timeout='2'
-uci -q commit ruijie-auth
+# Campus authentication and its on-wire disguise are opt-in.
+if [ -f /etc/config/ruijie-auth ]; then
+	uci -q set ruijie-auth.main.enabled='0'
+	uci -q set ruijie-auth.main.device='auto'
+	uci -q set ruijie-auth.main.disguise='off'
+	# No server-side schedule is assumed; a school profile supplies it.
+	uci -q set ruijie-auth.main.quiet_window='0'
+	uci -q delete ruijie-auth.main.quiet_start
+	uci -q delete ruijie-auth.main.quiet_end
+	# Probe targets are filled from the live uplink by fw-autodetect.
+	uci -q delete ruijie-auth.main.connectivity_targets
+	uci -q delete ruijie-auth.main.connectivity_domain
+	uci -q delete ruijie-auth.main.connectivity_url
+	uci -q delete ruijie-auth.main.connectivity_fallbacks
+	uci -q commit ruijie-auth
+fi
 
-# Flow offloading bypasses the netfilter postrouting hook, which would make
-# the TTL/MSS/IPID and UA rewriting ineffective.
-uci -q set firewall.@defaults[0].flow_offloading='0'
-uci -q set firewall.@defaults[0].flow_offloading_hw='0'
-uci -q commit firewall
+# UA2F / UA3F rewrite traffic; they stay stopped until campus mode is on.
+if [ -f /etc/config/ua2f ]; then
+	uci -q set ua2f.enabled.enabled='0'
+	uci -q commit ua2f
+fi
+if [ -f /etc/config/ua3f ]; then
+	uci -q set ua3f.enabled.enabled='0'
+	uci -q set ua3f.main.rewrite_mode='DIRECT'
+	uci -q set ua3f.main.desync_reorder='0'
+	uci -q set ua3f.main.desync_inject='0'
+	uci -q commit ua3f
+fi
 
-# Binding 10.0.0.1 directly can make uhttpd exit before the LAN address
-# exists; the firewall still rejects WAN-side input.
+# Web UI binds all addresses: binding a fixed LAN address races the LAN at
+# boot and makes uhttpd exit before the address exists.
 uci -q set uhttpd.main.listen_http='0.0.0.0:80'
 uci -q set uhttpd.main.listen_https='0.0.0.0:443'
 uci -q commit uhttpd
 
-# IPv4-only clients; Android treats unreachable AAAA answers as "no internet".
-uci -q set dhcp.@dnsmasq[0].filter_aaaa='1'
-uci -q commit dhcp
+# Flow offload bypasses the netfilter postrouting hook that every marking
+# and rewriting rule in this tree relies on, so it stays off.
+uci -q set firewall.@defaults[0].flow_offloading='0'
+uci -q set firewall.@defaults[0].flow_offloading_hw='0'
+uci -q commit firewall
 
-# DoH. The LuCI app and package are installed by the lite/standard tiers.
-if [ -f /etc/config/https-dns-proxy ]; then
-	uci -q delete https-dns-proxy.@https-dns-proxy[0]
-	uci -q set https-dns-proxy.dns='https-dns-proxy'
-	uci -q set https-dns-proxy.dns.bootstrap_dns='119.29.29.29,223.5.5.5'
-	uci -q set https-dns-proxy.dns.resolver_url='https://doh.pub/dns-query'
-	uci -q set https-dns-proxy.dns.listen_addr='127.0.0.1'
-	uci -q set https-dns-proxy.dns.listen_port='5053'
-	uci -q set https-dns-proxy.dns.user='nobody'
-	uci -q set https-dns-proxy.dns.group='nogroup'
-	uci -q commit https-dns-proxy
-	uci -q delete dhcp.@dnsmasq[0].server
-	uci -q add_list dhcp.@dnsmasq[0].server='127.0.0.1#5053'
-	uci -q commit dhcp
+# Accounting lives on the overlay, not /var (tmpfs).
+if [ -f /etc/config/nlbwmon ]; then
+	mkdir -p /etc/nlbwmon
+	uci -q set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
+	uci -q set nlbwmon.@nlbwmon[0].commit_interval='1h'
+	uci -q commit nlbwmon
 fi
 
-# UA2F: low-ROM tier. The basic nft rules in ruijie-disguise stay enabled.
-if [ -f /etc/config/ua2f ]; then
-	uci -q set ua2f.enabled.enabled='1'
-	uci -q set ua2f.firewall.handle_fw='1'
-	uci -q set ua2f.firewall.handle_tls='1'
-	uci -q set ua2f.firewall.handle_intranet='1'
-	uci -q set ua2f.main.mode='NFQUEUE'
-	uci -q set ua2f.main.custom_ua='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-	uci -q commit ua2f
-	uci -q set ruijie-auth.main.disguise='basic'
-	uci -q commit ruijie-auth
+# UPnP: LAN side, secure mode. The external interface follows the default
+# route because `external_iface` is left unset.
+if [ -f /etc/config/upnpd ]; then
+	uci -q set upnpd.config.enabled='1'
+	uci -q set upnpd.config.enable_upnp='1'
+	uci -q set upnpd.config.enable_natpmp='1'
+	uci -q set upnpd.config.secure_mode='1'
+	uci -q set upnpd.config.internal_iface='lan'
+	uci -q commit upnpd
 fi
 
-# UA3F: standard tier. Full disguise starts UA3F at boot.
-if [ -f /etc/config/ua3f ]; then
-	# reorder breaks Android/iOS TLS on some networks; keep it opt-in.
-	uci -q set ua3f.main.desync_reorder='0'
-	uci -q set ua3f.main.desync_inject='0'
-	uci -q set ua3f.main.desync_ports='80,443'
-	uci -q commit ua3f
-	uci -q set ruijie-auth.main.disguise='full'
-	uci -q commit ruijie-auth
-fi
-
-for service in ruijie-auth ruijie-disguise https-dns-proxy ua2f ua3f; do
+# Services with no external prerequisite. mwan3, sqm, watchcat and
+# https-dns-proxy are started by fw-autodetect once it has a value to use.
+for service in nlbwmon miniupnpd upnpd; do
 	[ -x "/etc/init.d/$service" ] && /etc/init.d/"$service" enable
 done
 
-/etc/init.d/ruijie-auth restart >/dev/null 2>&1 || true
-/etc/init.d/ruijie-disguise restart >/dev/null 2>&1 || true
-/etc/init.d/https-dns-proxy restart >/dev/null 2>&1 || true
-[ -x /etc/init.d/ua2f ] && /etc/init.d/ua2f restart >/dev/null 2>&1 || true
-[ -x /etc/init.d/ua3f ] && /etc/init.d/ua3f restart >/dev/null 2>&1 || true
+# Campus services stay off until the user enables them (LuCI or uci).
+for service in ruijie-auth ruijie-disguise ua2f ua3f; do
+	[ -x "/etc/init.d/$service" ] && /etc/init.d/"$service" disable
+done
+
+# /etc/init.d/boot runs `wifi config` before uci_apply_defaults, so the
+# wireless config exists here on a first boot (and survives sysupgrade as a
+# conffile). wifi-scripts ships blockdfschan=1 by default, which hides DFS
+# channels from selection; the patched cfg80211 in these images makes DFS
+# usable without CAC, so clear the flag on every radio and iface. Skipped
+# harmlessly on boards whose driver did not report DFS channels at all.
+if [ -f /etc/config/wireless ]; then
+	changed=0
+	for sec in $(uci -q show wireless 2>/dev/null |
+		sed -n "s/^wireless\.\([^.=]*\)=wifi-\(device\|iface\)$/\1/p"); do
+		[ "$(uci -q get "wireless.$sec.blockdfschan")" = "1" ] || continue
+		uci -q set "wireless.$sec.blockdfschan=0"
+		changed=1
+	done
+	[ "$changed" = 1 ] && uci -q commit wireless
+fi
+
+# Detect topology now; the interface hotplug keeps it current afterwards.
+[ -x /usr/sbin/fw-autodetect ] && /usr/sbin/fw-autodetect
 
 exit 0

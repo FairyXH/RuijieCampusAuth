@@ -1,0 +1,5 @@
+#!/bin/sh
+# First-boot entry point for the topology detector. The script is idempotent
+# and is also invoked by the interface hotplug when an uplink comes up.
+[ -x /usr/sbin/fw-autodetect ] && /usr/sbin/fw-autodetect
+exit 0

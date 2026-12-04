@@ -1,0 +1,47 @@
+msgid "UA2F"
+msgstr "UA2F"
+
+msgid ""
+"Rewrites the HTTP User-Agent and the TLS ClientHello SNI of forwarded traffic in the kernel. This is a campus-network disguise: it is off by default and does nothing while disabled."
+msgstr ""
+"在内核层改写转发流量的 HTTP User-Agent 与 TLS ClientHello 中的 SNI。"
+"这是校园网防检测手段：默认关闭，未启用时不做任何处理。"
+
+msgid "Service"
+msgstr "服务"
+
+msgid "Enable UA2F"
+msgstr "启用 UA2F"
+
+msgid "Rewrite"
+msgstr "改写"
+
+msgid "Backend"
+msgstr "工作模式"
+
+msgid "NFQUEUE (kernel queue)"
+msgstr "NFQUEUE（内核队列）"
+
+msgid "Only NFQUEUE is supported by this build."
+msgstr "本版本仅支持 NFQUEUE。"
+
+msgid "Replacement User-Agent"
+msgstr "替换用的 User-Agent"
+
+msgid "Leave empty to use the built-in string."
+msgstr "留空则使用内置字符串。"
+
+msgid "Hook points"
+msgstr "拦截位置"
+
+msgid "Plain HTTP (port 80)"
+msgstr "普通 HTTP（80 端口）"
+
+msgid "TLS ClientHello (port 443)"
+msgstr "TLS ClientHello（443 端口）"
+
+msgid "Intranet destinations"
+msgstr "内网目标"
+
+msgid "Campus portals and intranet sites are usually checked as well."
+msgstr "校园门户与内网站点通常也会被检查。"

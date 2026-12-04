@@ -1,6 +1,6 @@
 # Fair-share shaper anchored on br-lan, so it is independent of which uplink
-# (wan / wwan / usbwan) currently carries traffic. sqm-uplink-sync resizes it
-# to the active uplink; see docs/QOS_FAIR_SHARE.md.
+# currently carries traffic. sqm-uplink-sync resizes it to the active uplink;
+# see docs/QOS_FAIR_SHARE.md.
 #
 # DIRECTION MAPPING ON A BRIDGE (inverted relative to a WAN interface):
 #   "download" (SQM ingress, IFB cake) == LAN clients UPLOADING to internet
@@ -14,15 +14,18 @@
 #   ingress = pre-SNAT   -> dual-srchost is fair between senders
 # Idle hosts get no share; a lone downloader can still use the whole link.
 #
-# Rates: 100 Mbit negotiated port, measured ~87 Mbit payload. 85000/55000 kbit
-# keep cake as the bottleneck (so queueing happens here, not upstream) while
-# leaving most of the ceiling usable. Retune in /etc/config/sqm_uplinks.
+# Rates are NOT shipped. Link speed is not internet capacity, and a guessed
+# value either throttles the line or leaves the queue upstream where it
+# cannot help. fw-autodetect writes the negotiated link speed into
+# `link_speed` and prefills download/upload at 95%, but shaping stays
+# disabled until the real capacity is confirmed in LuCI.
 
 config queue 'lan'
-	option enabled '1'
+	option enabled '0'
 	option interface 'br-lan'
-	option download '55000'
-	option upload '85000'
+	option download ''
+	option upload ''
+	option link_speed ''
 	option qdisc 'cake'
 	option script 'piece_of_cake.qos'
 	option iqdisc_opts 'dual-srchost'

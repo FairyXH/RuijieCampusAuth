@@ -1,0 +1,17 @@
+{
+	"luci-app-ua2f": {
+		"description": "UA2F management",
+		"read": {
+			"uci": [ "ua2f" ],
+			"file": {
+				"/etc/init.d/ua2f": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "ua2f" ],
+			"file": {
+				"/etc/init.d/ua2f": [ "exec" ]
+			}
+		}
+	}
+}

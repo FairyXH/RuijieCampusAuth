@@ -1,90 +1,18 @@
-# Uplink order: USB tethering -> campus WAN -> Wi-Fi STA.
+# Multi-uplink failover. Nothing here is tied to a specific topology:
+# /usr/sbin/fw-autodetect enumerates the uplink interfaces that actually
+# exist, writes one `interface` and one `member` per uplink, ranks the
+# current default route first and points the default rule at that policy.
 #
-# The campus wired link is contested by other clients and its auth session
-# pauses 00:00-06:00, so the phone tether is the preferred egress and the
-# campus link is the fallback. To flip the order back, swap the two metric
-# options below and run `mwan3 restart`.
+# With a single uplink mwan3 is left disabled: netifd's own default route
+# already covers that case and mwan3 would only add probe traffic.
 #
-# Tracking uses plain ICMP to two public DNS anycast addresses. The campus
-# network filters some HTTP 204 endpoints (connect.rom.miui.com was observed
-# failing), and an unreliable target makes mwan3 flap every ~30 seconds.
-# With flush_conntrack enabled each flap resets every client connection, so
-# the target must be stable. ICMP to 223.5.5.5 is consistently ~20 ms here.
+# Tracking uses ICMP to the interface gateway, which every network answers.
+# Public anycast targets are not assumed: see fw-autodetect for the fallback
+# when no gateway is known.
 
 config globals 'globals'
 	option mmx_mask '0x3F00'
 	option loglevel 'notice'
-
-config interface 'wan'
-	option enabled '1'
-	option family 'ipv4'
-	option track_method 'ping'
-	list track_ip '223.5.5.5'
-	list track_ip '119.29.29.29'
-	option reliability '1'
-	option count '1'
-	option timeout '2'
-	option interval '5'
-	option failure_interval '3'
-	option recovery_interval '3'
-	option down '3'
-	option up '2'
-	option flush_conntrack '1'
-
-config interface 'usbwan'
-	option enabled '1'
-	option family 'ipv4'
-	option track_method 'ping'
-	list track_ip '223.5.5.5'
-	list track_ip '119.29.29.29'
-	option reliability '1'
-	option count '1'
-	option timeout '2'
-	option interval '5'
-	option failure_interval '3'
-	option recovery_interval '3'
-	option down '3'
-	option up '2'
-	option flush_conntrack '1'
-
-config interface 'wwan'
-	option enabled '1'
-	option family 'ipv4'
-	option track_method 'ping'
-	list track_ip '223.5.5.5'
-	list track_ip '119.29.29.29'
-	option reliability '1'
-	option count '1'
-	option timeout '2'
-	option interval '5'
-	option failure_interval '3'
-	option recovery_interval '3'
-	option down '3'
-	option up '2'
-	option flush_conntrack '1'
-
-# Member section names keep the suffix they were created with; the metric
-# option is what ranks them, so usbwan_m2_w1 now ranks first.
-config member 'wan_m1_w1'
-	option interface 'wan'
-	option metric '2'
-	option weight '1'
-
-config member 'usbwan_m2_w1'
-	option interface 'usbwan'
-	option metric '1'
-	option weight '1'
-
-config member 'wwan_m3_w1'
-	option interface 'wwan'
-	option metric '3'
-	option weight '1'
-
-config policy 'failover'
-	list use_member 'wan_m1_w1'
-	list use_member 'usbwan_m2_w1'
-	list use_member 'wwan_m3_w1'
-	option last_resort 'unreachable'
 
 config rule 'default_rule'
 	option family 'ipv4'

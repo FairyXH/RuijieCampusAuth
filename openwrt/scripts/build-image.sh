@@ -55,6 +55,14 @@ MIHOMO_SHA256=b34bbb86196c32915abf4a5b361c11218ea1da4344a353768f570e79f69d2c04
 MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERSION}/mihomo-linux-mipsle-softfloat-v${MIHOMO_VERSION}.gz"
 MIHOMO_GZ=${MIHOMO_GZ:-"$OUT/openclash/mihomo-linux-mipsle-softfloat-v${MIHOMO_VERSION}.gz"}
 
+# Link keepalive daemon (Go). Built from this tree, so the ipk is local.
+NETALIVE_VER=${NETALIVE_VER:-$(cat "$ROOT/ipk/mipsel_24kc/netalive/latest.txt" 2>/dev/null || echo 0.4.5)}
+NETALIVE_IPK=${NETALIVE_IPK:-"$ROOT/ipk/mipsel_24kc/netalive/$NETALIVE_VER/netalive_${NETALIVE_VER}_mipsel_24kc.ipk"}
+if [ ! -f "$NETALIVE_IPK" ]; then
+	VERSION="$NETALIVE_VER" sh "$ROOT/scripts/build-ipk-netalive.sh"
+fi
+[ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
+
 # Defaults chosen for a single-router, unattended deployment:
 # - wpad-mbedtls replaces the basic build so STA/enterprise/802.11r work.
 # - dnsmasq-full replaces dnsmasq; OpenClash needs its nftset/ipset support.
@@ -141,6 +149,12 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/usr/bin" "$STAGE/etc/openclash/core" \
 	"$STAGE/etc/vnstat" "$STAGE/etc/nlbwmon"
 cp -a "$ROOT/files/." "$STAGE/"
+# Shared (board-independent) first-boot defaults and the topology detector.
+# They live under boards/common so matrix builds copy them without the rest
+# of the full-image overlay.
+if [ -d "$ROOT/files/boards/common" ]; then
+	cp -a "$ROOT/files/boards/common/." "$STAGE/"
+fi
 if [ -d "$ROOT/files/boards/$PROFILE" ]; then
 	cp -a "$ROOT/files/boards/$PROFILE/." "$STAGE/"
 fi
@@ -161,6 +175,9 @@ chmod 0755 "$STAGE/usr/bin/ua3f" \
 	"$STAGE/etc/init.d/r3g-defaults" \
 	"$STAGE/usr/sbin/ua3f-scope" \
 	"$STAGE/usr/sbin/usbip-share" 2>/dev/null || true
+chmod 0755 "$STAGE/usr/sbin/fw-autodetect" \
+	"$STAGE/etc/hotplug.d/iface/05-autodetect" \
+	"$STAGE"/etc/uci-defaults/zz* 2>/dev/null || true
 # crond refuses a world-readable crontab.
 mkdir -p "$STAGE/etc/crontabs"
 chmod 0600 "$STAGE/etc/crontabs/root" 2>/dev/null || true
@@ -179,7 +196,7 @@ ln -sf ../init.d/wwan-watchdog "$STAGE/etc/rc.d/S97wwan-watchdog"
 cd "$IB"
 PATH=/opt/openwrt/gnu-bin:$PATH make image \
 	PROFILE="$PROFILE" \
-	PACKAGES="$PACKAGES $UA3F_IPK $THEME_IPK $THEME_I18N_IPK $VANTAGE_APP_IPK $VANTAGE_I18N_IPK $OPENCLASH_IPK $APP_IPK" \
+	PACKAGES="$PACKAGES $UA3F_IPK $NETALIVE_IPK $THEME_IPK $THEME_I18N_IPK $VANTAGE_APP_IPK $VANTAGE_I18N_IPK $OPENCLASH_IPK $APP_IPK" \
 	FILES="$STAGE" \
 	-j"$JOBS"
 

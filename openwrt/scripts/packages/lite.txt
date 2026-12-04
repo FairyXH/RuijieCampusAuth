@@ -1,3 +1,5 @@
+# Small-flash tier (16 MiB NOR class, e.g. R4A Gigabit).
+# Every LuCI app ships with its zh-cn catalog so nothing is uci-only.
 luci-ssl
 luci-i18n-base-zh-cn
 luci-i18n-firewall-zh-cn
@@ -13,3 +15,29 @@ luci-compat
 ip-full
 ca-bundle
 curl
+# uplink failover (enabled by fw-autodetect only with two or more uplinks)
+mwan3
+luci-app-mwan3
+luci-i18n-mwan3-zh-cn
+# outage watchdog (targets come from the live gateway/DNS)
+watchcat
+luci-app-watchcat
+luci-i18n-watchcat-zh-cn
+# fair-share shaper on br-lan (rates are never shipped)
+sqm-scripts
+luci-app-sqm
+luci-i18n-sqm-zh-cn
+tc-tiny
+kmod-sched-cake
+kmod-ifb
+# per-device accounting
+nlbwmon
+luci-app-nlbwmon
+luci-i18n-nlbwmon-zh-cn
+# UPnP / WoL
+miniupnpd-nftables
+luci-app-upnp
+luci-i18n-upnp-zh-cn
+luci-app-wol
+luci-i18n-wol-zh-cn
+etherwake
