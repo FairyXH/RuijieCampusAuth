@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -56,6 +57,14 @@ nodes 选项:
 `
 
 func main() {
+	// Keep the resident heap bounded: this daemon shares a 256 MB router
+	// with ua3f, zerotier, natfrp and friends. An explicit soft limit
+	// makes the GC work harder as it approaches, instead of letting the
+	// heap drift to 40-50 MB between collections.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(48 << 20)
+	}
+
 	if len(os.Args) < 2 {
 		fmt.Fprint(os.Stderr, usageText)
 		os.Exit(2)

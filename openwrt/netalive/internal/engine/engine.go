@@ -127,7 +127,10 @@ func realStream(ctx context.Context, direction string, src config.Source, keepBy
 
 // defaultBlockSource builds the shared random upload block.
 func defaultBlockSource(ctx context.Context) *streamer.BlockSource {
-	return streamer.NewBlockSource(ctx, 4*1024*1024, 60*time.Second)
+	// 1 MiB is plenty to keep the on-wire pattern cycling at keep rates
+	// in the low tens of Mbps, and halves the resident allocation
+	// compared with 4 MiB on a memory-tight router.
+	return streamer.NewBlockSource(ctx, 1024*1024, 60*time.Second)
 }
 
 // Engine is the keep-alive control loop. All fields are owned by the
