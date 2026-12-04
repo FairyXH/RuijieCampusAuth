@@ -178,9 +178,9 @@ type Engine struct {
 
 	// repairCh carries the outcome of a single-direction repair probe
 	// launched while the engine is already active.
-	repairCh   chan ProbeOutcome
-	repairDir  string
-	repairCtx  context.CancelFunc
+	repairCh  chan ProbeOutcome
+	repairDir string
+	repairCtx context.CancelFunc
 
 	totals struct {
 		tx, rx, sessions, yields uint64
@@ -742,8 +742,12 @@ func (e *Engine) writeStatus() {
 		AccountingOK:   e.accountingOK,
 		FlowOffloading: e.flowOffloading,
 	}
-	snap.Totals.TxBytes = e.totals.tx
-	snap.Totals.RxBytes = e.totals.rx
+	// tx/rx come from the persistent tracker so they survive a restart —
+	// otherwise the "totals" line looks wiped after every upgrade.
+	// sessions/yields stay per-process: they describe runs.
+	_, _, _, persistent := e.stats.Snapshot(time.Now())
+	snap.Totals.TxBytes = persistent.Tx
+	snap.Totals.RxBytes = persistent.Rx
 	snap.Totals.Sessions = e.totals.sessions
 	snap.Totals.Yields = e.totals.yields
 	snap.Window.Enabled = e.cfg.WindowEnabled
