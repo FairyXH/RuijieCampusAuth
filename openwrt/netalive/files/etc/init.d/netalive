@@ -11,4 +11,9 @@ start_service() {
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
+
+	# ua3f starts after us (S98) and rebuilds its queue rules; install
+	# the bypass again once the system is up, and rely on the cron guard
+	# for later restarts.
+	( sleep 20; /usr/sbin/netalive-ua3f-bypass ) >/dev/null 2>&1 &
 }

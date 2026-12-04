@@ -1298,3 +1298,34 @@ rate_netdev = (b2-b1)*8/(t5-t0)   rate_nft = (a2-a1)*8/(t4-t1)
 
 另：12:36 第三次重启后系统已稳定（12:53 巡检 uptime 728s、PID 6982 未变），
 三次重启间隔 42min→4min→此后 17min+ 无重启，尚无定论；`logread -f` 捕获在跑。
+
+### 21.10 2026-12-04 15:40：CPU 归因与 UA3F 绕过（0.4.5，最大单点优化）
+
+用户问"CPU 为什么这么高、是不是流量生成器的问题"。用 `/proc/<pid>/stat` 的
+utime+stime 增量做 20 秒 A/B 对照（`top` 的瞬时值不可信）：
+
+| | netalive | ua3f |
+|---|---|---|
+| netalive 保持中（下行 50.7 Mbps） | 0.87 核 | **2.56 核** |
+| netalive 关闭 | 0.02 核 | **0.07 核** |
+
+**是我们的流量在走 UA3F。** 根因：ua3f 在 `table inet UA3F / chain POSTROUTING`
+用 `ct state established … queue to 10201` 收走所有本机发出的 TCP 流量，并逐包
+按 HTTP 解析——上传是永不停歇的 chunked POST 二进制流，解析代价 2.5 核。
+实测队列增量 8.04 MB ≈ 上行 8.21 MB（98%）。
+
+修法：netalive 的 socket 已带 `SO_MARK 0x4e41`（记账用），在 ua3f 链首插一条
+`meta mark 0x4e41 return` 即可跳过用户态。效果：
+
+- ua3f：单核 256% → 5~8%
+- 整机真实利用率（排除 idle）→ **15%**
+- **load average 6.5 → 1.4~1.9**
+- 其他设备的 UA 改写不受影响（只跳过带 0x4e41 的包）
+
+落点：`files/usr/sbin/netalive-ua3f-bypass`（幂等）+ `files/etc/uci-defaults/
+91-netalive-ua3f-bypass`（crontab 每 2 分钟守卫，因 ua3f 重启会重建表）+ init
+启动后补装。ipk 已装到路由器，crontab 行数与规则数均为 1。
+
+**教训**：早先我用"nft queue 规则字节数 / self_rx"判断"未经过 ua3f"，
+得 0.02 比值，结论错误——因为下载是 input 方向不过 POSTROUTING，真正被收的是
+上传；必须用 `/proc/<pid>/stat` 做 A/B 才能定性。

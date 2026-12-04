@@ -35,6 +35,8 @@ put() {
 put "$OUT/netalive" usr/sbin/netalive 0755
 put "$CORE/files/etc/init.d/netalive" etc/init.d/netalive 0755
 put "$CORE/files/etc/config/netalive" etc/config/netalive 0644
+put "$CORE/files/usr/sbin/netalive-ua3f-bypass" usr/sbin/netalive-ua3f-bypass 0755
+put "$CORE/files/etc/uci-defaults/91-netalive-ua3f-bypass" etc/uci-defaults/91-netalive-ua3f-bypass 0755
 put "$LUCI/root/etc/uci-defaults/90-netalive" etc/uci-defaults/90-netalive 0755
 put "$LUCI/root/usr/share/luci/menu.d/luci-app-netalive.json" \
 	usr/share/luci/menu.d/luci-app-netalive.json 0644

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Keep netalive's own marked traffic out of UA3F's userspace queue.
+#
+# ua3f runs every established TCP flow through an NFQUEUE and parses it
+# as HTTP. netalive's upload is an endless chunked POST of random bytes,
+# so ua3f burns ~2.5 cores parsing it on an MT7621. Our sockets already
+# carry SO_MARK 0x4e41 for the accounting split, so one early `return`
+# in ua3f's postrouting chain frees that CPU without affecting any
+# other client's traffic.
+#
+# ua3f rebuilds its table when it restarts, so this is idempotent and
+# meant to be called from init (boot) and a cheap cron guard.
+
+MARK=0x4e41
+CHAIN='inet UA3F POSTROUTING'
+
+command -v nft >/dev/null 2>&1 || exit 0
+nft list chain $CHAIN >/dev/null 2>&1 || exit 0
+# nft prints marks zero-padded, so match the digits, not "0x4e41".
+nft list chain $CHAIN 2>/dev/null | grep -q '4e41 return' && exit 0
+nft insert rule $CHAIN meta mark $MARK return 2>/dev/null || exit 0
+logger -t netalive "UA3F bypass installed for marked keep-alive traffic"
+exit 0

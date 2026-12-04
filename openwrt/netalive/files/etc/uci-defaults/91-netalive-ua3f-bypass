@@ -1,0 +1,9 @@
+#!/bin/sh
+# ua3f rebuilds its nft table on restart, so keep a cheap guard that
+# reinstalls the mark bypass. Idempotent: one line in root's crontab.
+LINE='*/2 * * * * /usr/sbin/netalive-ua3f-bypass'
+touch /etc/crontabs/root
+grep -qF 'netalive-ua3f-bypass' /etc/crontabs/root || echo "$LINE" >> /etc/crontabs/root
+/etc/init.d/cron reload >/dev/null 2>&1
+/usr/sbin/netalive-ua3f-bypass >/dev/null 2>&1
+exit 0
