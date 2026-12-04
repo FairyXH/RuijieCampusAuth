@@ -1247,3 +1247,29 @@ stub `view/form/fs/poll/uci/ui/E/_`，喂真实 status.json，断言每个 cell
 教训：VM 归档同步时 `tar -C` 目标目录写错会多套一层 `netalive/`，导致测试
 跑的是旧代码（表现：测试报的是上一版的行号和文案）。同步后先看一眼报错行
 号是否对得上。
+
+### 21.8 2026-12-04 12:40：巡检发现重启与时钟偏移（环境问题，非插件 bug）
+
+巡检第 2 轮（12:22）发现 router **重启过两次**（约 11:50、12:32），第二次重启前
+用户态服务（dropbear/uhttpd）卡死约 3 分钟：ICMP 通、TCP SYN 无应答。判断为
+看门狗复位（/dev/watchdog 存在，procd 喂狗）。取证受限：无 pstore/ramoops，
+日志随重启清空；已挂 `logread -f` 持续抓取（本机 `%TEMP%\router-watch-*.log`），
+下次复现可取前因。
+
+已排除的方向（实测）：
+
+- **不是内存**：free 时 available 40-60 MB，无 OOM 记录。
+- **不是 conntrack**：747/31744。
+- **不是 netalive 打爆 ua3f**：4 秒采样，UA3F 队列字节 Δ=0.42 MB，netalive 自身
+  下行 Δ=27 MB，比值 0.02 —— **本机产生的流量不走 ua3f 的 NFQUEUE**（其规则只
+  匹配转发流量）。ua3f 57% CPU 来自其他设备的 ~50 Mbps 转发。
+- CPU 构成：ua3f 57%、netalive 18%（50 Mbps 下行）、nlbwmon 2%、load ~6/4 核。
+
+**时钟修复（已落地）**：路由器时钟慢 27 分钟，导致统计日界与窗口判定偏移。
+根因两条：dnsmasq 的 rebind 保护拦截 `ntp.cloud.aliyuncs.com`（解析到
+100.64/10 CGNAT 地址）；且该地址本身不可达（`ntpd -q` 报 Alarm clock）。
+处置：`dhcp.@dnsmasq[0].rebind_domain` 加入三个 NTP 域名；`system.ntp.server`
+改为 `ntp.aliyun.com`（首选，实测可校准，offset +1615s）、清华、阿里云。
+
+另修：`scripts/health.sh` 上下行映射写反（self_tx=上行、self_rx=下行），
+此前 self 恒 0 而未暴露（`cf59054`）。
