@@ -1273,3 +1273,28 @@ stub `view/form/fs/poll/uci/ui/E/_`，喂真实 status.json，断言每个 cell
 
 另修：`scripts/health.sh` 上下行映射写反（self_tx=上行、self_rx=下行），
 此前 self 恒 0 而未暴露（`cf59054`）。
+
+### 21.9 巡检判据校准（12:53）：流量真实性检查的正确做法
+
+巡检里的 "wan_rx ≈ other_rx + self_rx" 一开始频繁误报（6.6%、8.9%），根因是
+**两侧采样窗口不对称**，不是漏计：
+
+- `nft -j list table inet netalive` 在负载下要几百毫秒到 1 秒，`sysfs` 读是瞬时。
+  先读 A 再读 B、末尾再读 B 再读 A，两个窗口错开 2ε；50 Mbps 下 ε=1.4s 就是
+  ~17 MB 的假差。
+- netdev 计 L2 帧（含以太头），nft 计 IP 层，本身还有 ~1–3% 结构性差异。
+
+**正确做法（已验证）**：用**速率**比较，各自量自己的时间窗（/proc/uptime 取毫秒）：
+
+```
+t0; b1=netdev; t1; a1=nft; t2; sleep 30; t3; a2=nft; t4; b2=netdev; t5
+rate_netdev = (b2-b1)*8/(t5-t0)   rate_nft = (a2-a1)*8/(t4-t1)
+```
+
+实测 12:53：netdev 52.86 Mbps / nft 55.44 Mbps，差 4.88% → 一致。容差取 **10%**。
+
+更强的语义判据（不依赖采样）：暂停态或空闲态下 self 恒 0 而 other 正常增长；
+保持态下 self≈keep 而 other 只剩 0.0x Mbps 量级 —— 两条都反复验证过。
+
+另：12:36 第三次重启后系统已稳定（12:53 巡检 uptime 728s、PID 6982 未变），
+三次重启间隔 42min→4min→此后 17min+ 无重启，尚无定论；`logread -f` 捕获在跑。
