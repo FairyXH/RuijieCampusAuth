@@ -59,9 +59,10 @@ R=$(obj rates)
 RS=$(num "$R" self_tx); RR=$(num "$R" self_rx)
 KD=$(num "$(cat $S)" keep_down_bps); KU=$(num "$(cat $S)" keep_up_bps)
 echo "      上报 self_tx=${RS:-0} self_rx=${RR:-0} bps，上限 ↓${KD} ↑${KU}"
-awk -v rs="${RS:-0}" -v rr="${RR:-0}" -v kd="${KD:-1}" -v ku="${KU:-1}" 'BEGIN{
-  printf "%s  下行 %.2f / %.2f Mbps\n", (rs > kd*1.2+3e6 ? "FAIL  超限" : "PASS  在限内"), rs/1e6, kd/1e6
-  printf "%s  上行 %.2f / %.2f Mbps\n", (rr > ku*1.2+3e6 ? "FAIL  超限" : "PASS  在限内"), rr/1e6, ku/1e6
+awk -v up="${RS:-0}" -v down="${RR:-0}" -v kd="${KD:-1}" -v ku="${KU:-1}" 'BEGIN{
+  # self_rx = 下行（收到），self_tx = 上行（发出）
+  printf "%s  下行 %.2f / %.2f Mbps\n", (down > kd*1.2+3e6 ? "FAIL  超限" : "PASS  在限内"), down/1e6, kd/1e6
+  printf "%s  上行 %.2f / %.2f Mbps\n", (up > ku*1.2+3e6 ? "FAIL  超限" : "PASS  在限内"), up/1e6, ku/1e6
 }'
 
 echo "=== 统计 ==="
