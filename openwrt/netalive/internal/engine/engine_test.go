@@ -130,8 +130,11 @@ func testEngine(t *testing.T, cfgText string, reader *fakeReader, installer *fak
 	// Non-zero so cooldown/backoff states are observable before the
 	// next tick transitions out of them.
 	e.Cooldown = 50 * time.Millisecond
-	e.Backoff = 50 * time.Millisecond
 	e.Init()
+	// After Init: it applies the config's backoff values (2s/64s by
+	// default), which would make the retry tests far too slow.
+	e.BaseBackoff = 50 * time.Millisecond
+	e.MaxBackoff = 400 * time.Millisecond
 	return e, context.Background()
 }
 
@@ -480,4 +483,194 @@ func TestStatsAccumulateFromCounters(t *testing.T) {
 	if week.Tx != 3000 || month.Rx != 5000 || total.Tx != 3000 {
 		t.Errorf("week/month/total = %+v %+v %+v", week, month, total)
 	}
+}
+
+// TestBackoffSchedule pins the retry ladder: 2s doubling to a 64s cap,
+// with no upper bound on the number of attempts.
+func TestBackoffSchedule(t *testing.T) {
+	e := New("/dev/null", "/dev/null", "/dev/null", discardLogger{})
+	e.BaseBackoff = 2 * time.Second
+	e.MaxBackoff = 64 * time.Second
+	want := []time.Duration{
+		2 * time.Second, 4 * time.Second, 8 * time.Second,
+		16 * time.Second, 32 * time.Second, 64 * time.Second,
+		64 * time.Second, 64 * time.Second,
+	}
+	for i, expected := range want {
+		if got := e.backoffFor(i + 1); got != expected {
+			t.Errorf("backoffFor(%d) = %v, want %v", i+1, got, expected)
+		}
+	}
+	// Retries never stop: attempt 1000 is still the cap.
+	if got := e.backoffFor(1000); got != 64*time.Second {
+		t.Errorf("backoffFor(1000) = %v", got)
+	}
+}
+
+// TestDeadDirectionKeepsOtherRunning: when one direction exhausts its
+// sources the other must keep streaming, and the failed one is retried
+// on its own schedule.
+func TestDeadDirectionKeepsOtherRunning(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{
+		"up-src": {errors.New("conn refused"), errors.New("conn refused"),
+			errors.New("conn refused"), errors.New("conn refused")},
+	}}
+
+	cfg := `
+config netalive
+    option enabled '1'
+    option idle '100'
+    option keep_down '2'
+    option keep_up '1'
+
+config downsource
+    option name 'down-src'
+    option url 'http://down/'
+    option enabled '1'
+
+config upsource
+    option name 'up-src'
+    option url 'http://up/'
+    option enabled '1'
+`
+	e, ctx := testEngine(t, cfg, reader, installer, fs)
+	// The session starts with both directions usable; every later
+	// single-direction repair probe for "up" comes back empty, so the up
+	// runner stays retired while down keeps streaming.
+	e.dep.RunProbe = func(ctx context.Context, cfg config.Config, dirs []string) ProbeOutcome {
+		out := ProbeOutcome{Usable: map[string][]config.Source{}}
+		full := len(dirs) > 1
+		for _, d := range dirs {
+			switch {
+			case d == directionDown:
+				out.Usable[d] = []config.Source{{Name: "down-src", URL: "http://down/", Enabled: true}}
+			case d == directionUp && full:
+				out.Usable[d] = []config.Source{{Name: "up-src", URL: "http://up/", Enabled: true}}
+			}
+		}
+		return out
+	}
+
+	drive(e, ctx, 6)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+
+	// Let the up source fail through the whole list.
+	drive(e, ctx, 20)
+	if e.state != StateActive {
+		t.Fatalf("state=%s msg=%s — a dead direction must not stop the healthy one",
+			e.state, e.message)
+	}
+	if _, ok := e.runners[directionDown]; !ok {
+		t.Error("down runner was retired along with up")
+	}
+	if _, ok := e.runners[directionUp]; ok {
+		t.Error("up runner should have been retired")
+	}
+	if e.dirAttempts[directionUp] == 0 {
+		t.Errorf("up direction has no retry attempt recorded (state=%s runners=%d dirAttempts=%v dirNext=%v upcalls=%d)",
+			e.state, len(e.runners), e.dirAttempts, e.dirNext, fs.callsFor("up-src"))
+	}
+	e.stopStreams()
+}
+
+// TestBackoffIsUnbounded: repeated failures keep scheduling retries with
+// a delay that clamps at MaxBackoff.
+func TestBackoffIsUnbounded(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+	e, ctx := testEngine(t, testConfig, reader, installer, fs)
+	e.dep.RunProbe = func(ctx context.Context, cfg config.Config, dirs []string) ProbeOutcome {
+		return ProbeOutcome{Usable: map[string][]config.Source{}} // nothing usable
+	}
+
+	// Each retry waits BaseBackoff doubling up to MaxBackoff, so the test
+	// has to outwait those windows to observe the counter climbing.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		e.Tick(ctx)
+		if e.attempts >= 4 {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	if e.attempts < 4 {
+		t.Fatalf("attempts = %d, expected the retry loop to keep advancing", e.attempts)
+	}
+	if delay := e.backoffFor(e.attempts); delay > e.MaxBackoff {
+		t.Fatalf("delay %v exceeds max %v", delay, e.MaxBackoff)
+	}
+}
+
+// TestDirectionWithoutSourceStillRetries: a direction whose probe found
+// nothing usable gets no runner, so it must still be scheduled for
+// retry and recover once a source comes back.
+func TestDirectionWithoutSourceStillRetries(t *testing.T) {
+	reader := &fakeReader{}
+	installer := &fakeInstaller{}
+	fs := &fakeStream{nextErrs: map[string][]error{}}
+
+	cfg := `
+config netalive
+    option enabled '1'
+    option idle '100'
+    option keep_down '2'
+    option keep_up '1'
+
+config downsource
+    option name 'down-src'
+    option url 'http://down/'
+    option enabled '1'
+
+config upsource
+    option name 'up-src'
+    option url 'http://up/'
+    option enabled '1'
+`
+	e, ctx := testEngine(t, cfg, reader, installer, fs)
+
+	var mu sync.Mutex
+	upProbes := 0
+	e.dep.RunProbe = func(c context.Context, cfg config.Config, dirs []string) ProbeOutcome {
+		out := ProbeOutcome{Usable: map[string][]config.Source{}}
+		for _, d := range dirs {
+			if d == directionDown {
+				out.Usable[d] = []config.Source{{Name: "down-src", URL: "http://down/", Enabled: true}}
+				continue
+			}
+			// The first up probe finds nothing; later repairs succeed.
+			mu.Lock()
+			upProbes++
+			n := upProbes
+			mu.Unlock()
+			if n > 1 {
+				out.Usable[d] = []config.Source{{Name: "up-src", URL: "http://up/", Enabled: true}}
+			}
+		}
+		return out
+	}
+
+	// Reach active with down only; up must be queued for retry.
+	drive(e, ctx, 6)
+	if e.state != StateActive {
+		t.Fatalf("state=%s, want active", e.state)
+	}
+	if _, ok := e.runners[directionUp]; ok {
+		t.Fatal("up should have no runner yet")
+	}
+	if _, queued := e.dirNext[directionUp]; !queued {
+		t.Fatal("up was not queued for retry")
+	}
+
+	// Let the retry fire; the source is available this time.
+	drive(e, ctx, 60)
+	if _, ok := e.runners[directionUp]; !ok {
+		t.Fatalf("up did not recover (dirNext=%v attempts=%v)",
+			e.dirNext, e.dirAttempts)
+	}
+	e.stopStreams()
 }

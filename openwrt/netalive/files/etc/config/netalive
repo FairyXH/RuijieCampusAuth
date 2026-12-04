@@ -14,6 +14,9 @@ config netalive 'main'
 	# 探测后的死源门槛（Mbps）。keep_* 只是限速上限、不是指标：
 	# 源跑不满 keep 仍可用，只有低于此值才判定为死源丢弃。
 	option probe_min '0.5'
+	# 失败重试：无限次，指数退避 2→4→8…封顶 64 秒。
+	option backoff_base '2'
+	option backoff_max '64'
 
 # 下行测速源：大文件 GET 目标，内容读入内存即丢弃，不写闪存。
 # 以下为 2026-12 从校园网出口实测可用的预置源；列表顺序即故障轮换优先级。

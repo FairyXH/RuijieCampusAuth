@@ -45,6 +45,10 @@ type Config struct {
 	WindowStart   int
 	WindowEnd     int
 
+	// BackoffBase / BackoffMax pace the unlimited retry loop (seconds).
+	BackoffBase float64
+	BackoffMax  float64
+
 	// ProbeMinMbps is the dead-source floor applied after probing.
 	// It is deliberately low: keep_* is an upper bound, so a source
 	// that moves traffic below it is still useful.
@@ -71,6 +75,8 @@ func Default() Config {
 		WindowStart:   0,
 		WindowEnd:     1440,
 		ProbeMinMbps:  0.5,
+		BackoffBase:   2,
+		BackoffMax:    64,
 		Egress:        []string{"wan"},
 	}
 }
@@ -205,6 +211,10 @@ func applyGlobalOption(cfg *Config, key, value string) {
 		cfg.WindowStart = clampMinutes(intValue(value, cfg.WindowStart))
 	case "window_end":
 		cfg.WindowEnd = clampMinutes(intValue(value, cfg.WindowEnd))
+	case "backoff_base":
+		cfg.BackoffBase = floatValue(value, cfg.BackoffBase)
+	case "backoff_max":
+		cfg.BackoffMax = floatValue(value, cfg.BackoffMax)
 	case "probe_min":
 		cfg.ProbeMinMbps = floatValue(value, cfg.ProbeMinMbps)
 	case "egress":

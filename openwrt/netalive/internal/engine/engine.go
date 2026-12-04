@@ -144,7 +144,10 @@ type Engine struct {
 	Poll        time.Duration
 	IdleConfirm int
 	Cooldown    time.Duration
-	Backoff     time.Duration
+	// BaseBackoff / MaxBackoff drive the unlimited retry loop: the delay
+	// doubles per consecutive failure and clamps at MaxBackoff.
+	BaseBackoff time.Duration
+	MaxBackoff  time.Duration
 
 	cfg        config.Config
 	cfgMtime   int64
@@ -158,12 +161,26 @@ type Engine struct {
 	idleStreak int
 	message    string
 
-	activeCtx    context.CancelFunc
+	activeCtx    context.Context
+	activeCancel context.CancelFunc
 	runners      map[string]*dirRunner
 	streamStatus map[string]statusfile.StreamStatus
 
+	// Retry bookkeeping. attempts is the consecutive-failure count of the
+	// whole session; dirAttempts/dirNext pace re-probing of a single
+	// direction that died while the other one keeps running.
+	attempts    int
+	dirAttempts map[string]int
+	dirNext     map[string]time.Time
+
 	probeCtx context.CancelFunc
 	probeCh  chan ProbeOutcome
+
+	// repairCh carries the outcome of a single-direction repair probe
+	// launched while the engine is already active.
+	repairCh   chan ProbeOutcome
+	repairDir  string
+	repairCtx  context.CancelFunc
 
 	totals struct {
 		tx, rx, sessions, yields uint64
@@ -207,12 +224,43 @@ func New(cfgPath, statusPath, statsPath string, log Logger) *Engine {
 		Poll:         2 * time.Second,
 		IdleConfirm:  3,
 		Cooldown:     5 * time.Second,
-		Backoff:      60 * time.Second,
+		BaseBackoff:  2 * time.Second,
+		MaxBackoff:   64 * time.Second,
 		window:       accounting.NewWindow(4),
 		runners:      map[string]*dirRunner{},
 		streamStatus: map[string]statusfile.StreamStatus{},
+		dirAttempts:  map[string]int{},
+		dirNext:      map[string]time.Time{},
 		state:        StateDisabled,
 	}
+}
+
+// backoffFor returns the delay before retry number attempt (1-based):
+// 2s, 4s, 8s, 16s, 32s, 64s, 64s... There is no retry limit — the loop
+// runs until it succeeds.
+func (e *Engine) backoffFor(attempt int) time.Duration {
+	base := e.BaseBackoff
+	if base <= 0 {
+		base = 2 * time.Second
+	}
+	max := e.MaxBackoff
+	if max <= 0 {
+		max = 64 * time.Second
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	d := base
+	for i := 1; i < attempt; i++ {
+		if d >= max {
+			return max
+		}
+		d *= 2
+	}
+	if d > max {
+		d = max
+	}
+	return d
 }
 
 // Init loads config and installs the accounting table. Run calls it
@@ -224,6 +272,12 @@ func (e *Engine) Init() {
 	}
 	e.cfg = cfg
 	e.cfgMtime, _ = config.Mtime(e.cfgPath)
+	if e.cfg.BackoffBase > 0 {
+		e.BaseBackoff = time.Duration(e.cfg.BackoffBase * float64(time.Second))
+	}
+	if e.cfg.BackoffMax > 0 {
+		e.MaxBackoff = time.Duration(e.cfg.BackoffMax * float64(time.Second))
+	}
 	e.flowOffloading = detectFlowOffloading()
 	if e.flowOffloading {
 		e.log.Warnf("firewall flow_offloading 已开启：转发流量将绕过 netfilter，other 统计会偏低")
@@ -473,7 +527,7 @@ func (e *Engine) step(ctx context.Context) {
 				usable += len(list)
 			}
 			if usable == 0 {
-				e.enter(StateBackoff, "全部测速源不可用，退避后重试")
+				e.enter(StateBackoff, "全部测速源不可用，等待重试")
 				return
 			}
 			e.startActive(ctx, outcome)
@@ -491,20 +545,30 @@ func (e *Engine) step(ctx context.Context) {
 			e.yield("其他设备流量超过空闲下限")
 			return
 		}
-		var dead []string
+		// A direction whose sources all failed is retired on its own:
+		// the other direction keeps streaming and the failed one is
+		// re-probed on an exponential schedule.
 		for dir, r := range e.runners {
-			if r.dead() {
-				dead = append(dead, dir)
+			if !r.dead() {
+				continue
 			}
+			r.join(time.Now())
+			delete(e.runners, dir)
+			delete(e.streamStatus, dir)
+			e.dirAttempts[dir]++
+			delay := e.backoffFor(e.dirAttempts[dir])
+			e.dirNext[dir] = time.Now().Add(delay)
+			e.log.Warnf("方向 %s 的源已耗尽，%s 后重试（第 %d 次）", dir, delay, e.dirAttempts[dir])
 		}
-		if len(dead) > 0 {
+		if len(e.runners) == 0 {
 			e.stopStreams()
-			e.enter(StateBackoff, "测速源已耗尽（"+strings.Join(dead, ",")+"），退避后重试")
+			e.enter(StateBackoff, "两个方向的测速源均不可用，等待重试")
 			return
 		}
+		e.handleRepair(ctx)
 		e.collectStreamStats()
-		e.message = fmt.Sprintf("保持中（其他流量 %.2f Mbps / 下限 %.1f）",
-			e.window.OtherInstant()/1e6, e.cfg.IdleMbps)
+		e.message = fmt.Sprintf("保持中（其他流量 %.2f Mbps / 下限 %.1f）%s",
+			e.window.OtherInstant()/1e6, e.cfg.IdleMbps, e.retryHint())
 
 	case StateCooldown:
 		if time.Now().After(e.stateUntil) {
@@ -514,6 +578,9 @@ func (e *Engine) step(ctx context.Context) {
 	case StateBackoff:
 		if time.Now().After(e.stateUntil) {
 			e.enter(StateWatch, "退避结束，重新探测")
+			// The line was idle when we failed; skip the confirmation
+			// dwell and probe on the next tick.
+			e.idleStreak = e.IdleConfirm
 		}
 
 	case StateError:
@@ -539,7 +606,11 @@ func (e *Engine) enter(state, message string) {
 	e.message = message
 	e.stateUntil = time.Now().Add(e.Cooldown)
 	if state == StateBackoff {
-		e.stateUntil = time.Now().Add(e.Backoff)
+		e.attempts++
+		delay := e.backoffFor(e.attempts)
+		e.stateUntil = time.Now().Add(delay)
+		e.log.Warnf("重试 %d 次未成功，%s 后再试（上限 %s，无次数限制）",
+			e.attempts, delay, e.MaxBackoff)
 	}
 	if state == StateWatch {
 		e.idleStreak = 0
@@ -576,7 +647,10 @@ func (e *Engine) abortProbe() {
 // startActive launches one runner per direction with usable sources.
 func (e *Engine) startActive(ctx context.Context, outcome ProbeOutcome) {
 	activeCtx, cancel := context.WithCancel(ctx)
-	e.activeCtx = cancel
+	e.activeCtx, e.activeCancel = activeCtx, cancel
+	e.attempts = 0
+	e.dirAttempts = map[string]int{}
+	e.dirNext = map[string]time.Time{}
 	cfg := e.cfg
 	for dir, sources := range outcome.Usable {
 		if len(sources) == 0 || !cfg.DirectionEnabled(dir) {
@@ -592,6 +666,21 @@ func (e *Engine) startActive(ctx context.Context, outcome ProbeOutcome) {
 		e.enter(StateBackoff, "没有可用方向的测速源")
 		return
 	}
+	// A direction that produced no usable source during the main probe
+	// has no runner to notice its death, so seed its retry schedule
+	// here — otherwise it would sit idle until the next full probe.
+	for _, dir := range []string{directionDown, directionUp} {
+		if !cfg.DirectionEnabled(dir) || len(e.cfg.EnabledSources(dir)) == 0 {
+			continue
+		}
+		if _, running := e.runners[dir]; running {
+			continue
+		}
+		e.dirAttempts[dir] = 1
+		delay := e.backoffFor(1)
+		e.dirNext[dir] = time.Now().Add(delay)
+		e.log.Warnf("方向 %s 暂无可用源，%s 后开始重试（无次数上限）", dir, delay)
+	}
 	e.enter(StateActive, "开始保持活跃")
 }
 
@@ -599,11 +688,11 @@ func (e *Engine) startActive(ctx context.Context, outcome ProbeOutcome) {
 // status is cleared so the status document never shows stale rates of
 // a session that is no longer running.
 func (e *Engine) stopStreams() {
-	if e.activeCtx == nil {
+	if e.activeCancel == nil {
 		return
 	}
-	e.activeCtx()
-	e.activeCtx = nil
+	e.activeCancel()
+	e.activeCtx, e.activeCancel = nil, nil
 	deadline := time.Now().Add(3 * time.Second)
 	for _, r := range e.runners {
 		r.join(deadline)
@@ -722,4 +811,85 @@ func detectFlowOffloading() bool {
 		}
 	}
 	return false
+}
+
+// retryHint appends the retry state of any retired direction to the
+// active status message.
+func (e *Engine) retryHint() string {
+	hint := ""
+	for dir, next := range e.dirNext {
+		if _, running := e.runners[dir]; running {
+			continue
+		}
+		wait := time.Until(next).Round(time.Second)
+		if wait < 0 {
+			wait = 0
+		}
+		hint += fmt.Sprintf("；%s 方向重试中(%s 后)", dir, wait)
+	}
+	return hint
+}
+
+// handleRepair consumes a finished repair probe and schedules the next
+// one. A direction that died keeps being retried on its own exponential
+// schedule while the surviving direction streams normally.
+func (e *Engine) handleRepair(ctx context.Context) {
+	if e.repairCh != nil {
+		select {
+		case outcome := <-e.repairCh:
+			dir := e.repairDir
+			e.repairCh, e.repairCtx, e.repairDir = nil, nil, ""
+			if len(outcome.Usable[dir]) > 0 {
+				r := newDirRunner(dir, outcome.Usable[dir],
+					e.cfg.KeepMbps(dir)*1e6/8, e.dep.RunStream, e.log)
+				e.runners[dir] = r
+				if e.activeCtx != nil {
+					go r.run(e.activeCtx)
+				}
+				delete(e.dirNext, dir)
+				e.dirAttempts[dir] = 0
+				e.totals.sessions++
+				e.log.Infof("方向 %s 重试成功，恢复出流", dir)
+			} else {
+				e.dirAttempts[dir]++
+				delay := e.backoffFor(e.dirAttempts[dir])
+				e.dirNext[dir] = time.Now().Add(delay)
+				e.log.Warnf("方向 %s 重试失败，%s 后再试（第 %d 次）", dir, delay, e.dirAttempts[dir])
+			}
+		default:
+		}
+	}
+	if e.repairCh != nil || e.activeCtx == nil {
+		return
+	}
+	for dir, next := range e.dirNext {
+		if _, running := e.runners[dir]; running {
+			continue
+		}
+		if time.Now().Before(next) {
+			continue
+		}
+		e.startRepair(ctx, dir)
+		return
+	}
+}
+
+// startRepair probes a single direction in the background.
+func (e *Engine) startRepair(ctx context.Context, dir string) {
+	if !e.cfg.DirectionEnabled(dir) {
+		return
+	}
+	probeCtx, cancel := context.WithCancel(ctx)
+	ch := make(chan ProbeOutcome, 1)
+	e.repairCh, e.repairCtx, e.repairDir = ch, cancel, dir
+	runProbe := e.dep.RunProbe
+	cfg := e.cfg
+	go func() {
+		outcome := runProbe(probeCtx, cfg, []string{dir})
+		select {
+		case ch <- outcome:
+		default:
+		}
+	}()
+	e.log.Infof("方向 %s 开始重试探测", dir)
 }
