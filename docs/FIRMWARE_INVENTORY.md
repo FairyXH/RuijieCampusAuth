@@ -355,3 +355,30 @@ D4 已砍，`tc-tiny` 已采纳（与 R3G 一致）。
 ## E.3 版本
 
 本次构建版本号 `0.12.0`，用于与 0.11.5 区分。
+
+## E.4 构建结果（2026-12-04，Ubuntu VM / IB 24.10.0）
+
+| 项 | R3G 完整版 | R4A 精简版 |
+|---|---:|---:|
+| 包数 | 512 | 233 |
+| sysupgrade | 59,413,626 | 11,535,458 |
+| 上限 | —（128MiB NAND） | 15,204,352（余量 24%） |
+| kernel1 | 3,181,020（与 0.11.5 逐字节一致） | 同左 |
+| Breed 合并镜像 | 67,371,008 | —（Breed 单刷 sysupgrade） |
+| 解锁 cfg80211 | md5 `8838d292…`（与 0.11.5 相同模块） | 同左 |
+| blockdfschan 剥离 | ✅（镜像内 3 处引用） | ✅ |
+| netalive | ✅ 0.4.5 | ❌（精简档未含） |
+
+已同步的工具包目录：
+
+- `D:\Files\Develop\OpenWrt\MiR3G_V1-Openwrt\`：0.12.0 全套（Breed/
+  kernel1/rootfs0/sysupgrade/manifest/BUILD_INFO/ruijie-auth ipk），
+  0.11.5 移入 `Backup/firmware-2026-12-04/`，checksums.txt 重算，
+  README 已更新。
+- `D:\Files\Develop\OpenWrt\MiR4A_V1-Openwrt\`：新增 0.12.0 sysupgrade/
+  manifest/BUILD_INFO/ruijie-auth ipk/luci-app-ua2f ipk + README.md +
+  checksums.txt；旧第三方镜像保留未动。
+
+R4A 部署注意：当前实机为官方 24.10.1（6.6.86），本镜像基于 24.10.0
+（6.6.73），OpenWrt 内直刷属降级，需 `sysupgrade -n -F`；Breed 刷入
+则无版本问题（见该目录 README）。
