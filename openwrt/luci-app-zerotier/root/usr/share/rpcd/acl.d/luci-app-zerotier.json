@@ -1,0 +1,19 @@
+{
+	"luci-app-zerotier": {
+		"description": "ZeroTier management",
+		"read": {
+			"uci": [ "zerotier" ],
+			"file": {
+				"/etc/init.d/zerotier": [ "exec" ],
+				"/usr/bin/zerotier-cli": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "zerotier" ],
+			"file": {
+				"/etc/init.d/zerotier": [ "exec" ],
+				"/usr/bin/zerotier-cli": [ "exec" ]
+			}
+		}
+	}
+}

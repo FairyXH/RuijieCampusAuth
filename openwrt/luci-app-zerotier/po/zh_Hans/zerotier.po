@@ -1,0 +1,106 @@
+msgid "ZeroTier"
+msgstr "ZeroTier"
+
+msgid "ZeroTier connects devices into one virtual Ethernet network regardless of where they are, as long as they can reach the internet. Joining a network needs its 16-character ID and an authorisation for this node in ZeroTier Central."
+msgstr ""
+"ZeroTier 把能访问互联网的设备组成同一个虚拟以太网，设备身处何处不影响使用。"
+"加入网络需要 16 位网络 ID，并在 ZeroTier Central 中授权本节点。"
+
+msgid "Service"
+msgstr "服务"
+
+msgid "Enable ZeroTier"
+msgstr "启用 ZeroTier"
+
+msgid "Listening port"
+msgstr "监听端口"
+
+msgid "Leave empty for 9993, or set 0 to let the daemon pick a random port."
+msgstr "留空使用 9993；设为 0 则由守护进程随机选择端口。"
+
+msgid "Networks"
+msgstr "网络"
+
+msgid "New network"
+msgstr "新网络"
+
+msgid "Network ID"
+msgstr "网络 ID"
+
+msgid "The 16-character hexadecimal network ID shown in ZeroTier Central."
+msgstr "ZeroTier Central 中显示的 16 位十六进制网络 ID。"
+
+msgid "Network ID must be 16 hexadecimal characters."
+msgstr "网络 ID 必须是 16 位十六进制字符。"
+
+msgid "Allow managed addresses and routes"
+msgstr "接受网络下发的地址与路由"
+
+msgid "Allow global (public) addresses"
+msgstr "接受全局（公网）地址"
+
+msgid "Allow default route"
+msgstr "接受默认路由"
+
+msgid "Allow DNS settings"
+msgstr "接受 DNS 设置"
+
+msgid "Accepting DNS or the default route from a network can override how this router resolves names and routes traffic; leave both off unless the network is trusted."
+msgstr ""
+"接受网络下发的 DNS 或默认路由会改变本路由器的解析与转发行为；"
+"除非完全信任该网络，否则这两项都保持关闭。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Runtime status"
+msgstr "运行状态"
+
+msgid "The service is not running. Enable it above and click Save & Apply."
+msgstr "服务未运行。请在上方启用后点击“保存并应用”。"
+
+msgid "Node ID"
+msgstr "节点 ID"
+
+msgid "Version"
+msgstr "版本"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Yes"
+msgstr "是"
+
+msgid "No"
+msgstr "否"
+
+msgid "Joined networks"
+msgstr "已加入的网络"
+
+msgid "No network is configured yet."
+msgstr "尚未配置任何网络。"
+
+msgid "A new node stays unauthorised until it is ticked in ZeroTier Central; until then the network status reads ACCESS_DENIED."
+msgstr ""
+"新节点需要在 ZeroTier Central 中勾选授权；在此之前，网络状态会显示 ACCESS_DENIED。"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Access denied — authorise this node in ZeroTier Central"
+msgstr "拒绝访问 —— 请在 ZeroTier Central 中授权本节点"
+
+msgid "Waiting for configuration"
+msgstr "等待配置"
+
+msgid "Network not found"
+msgstr "网络不存在"
+
+msgid "Port error"
+msgstr "端口错误"
+
+msgid "Authentication required"
+msgstr "需要认证"
+
+msgid "Unknown"
+msgstr "未知"

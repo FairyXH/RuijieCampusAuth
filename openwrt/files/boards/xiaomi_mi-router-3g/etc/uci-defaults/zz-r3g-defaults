@@ -55,10 +55,4 @@ if [ -f /etc/vnstat.conf ]; then
 		/etc/vnstat.conf
 fi
 
-# Keep the ZeroTier node identity across sysupgrade (it lives on tmpfs).
-mkdir -p /lib/upgrade/keep.d
-cat >/lib/upgrade/keep.d/zerotier <<'EOF'
-/var/lib/zerotier-one
-EOF
-
 exit 0
