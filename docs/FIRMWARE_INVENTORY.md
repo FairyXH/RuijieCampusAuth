@@ -453,3 +453,24 @@ dl 缓存里的 2026 索引（`luci-base 26.301`）。为消除该隐患并给�
    + `CONFIG_PACKAGE_kmod-cfg80211`
 7. `make package/kernel/mac80211/compile`；产物
    `bin/targets/ramips/mt7621/packages/kmod-cfg80211_*.ipk`
+
+## E.7 基线统一到 OpenWrt 24.10.8（2026-12-05 决定）
+
+后续所有机型（R4A 精简版、R3G 完整版、其余 lite/standard 档）统一以
+**OpenWrt 24.10.8** 为基线，不再回到 24.10.0：
+
+| 项 | 基线值 |
+|---|---|
+| OpenWrt | 24.10.8 |
+| 内核 | 6.6.144 |
+| mac80211 / backports | 6.12.96 |
+| LuCI（分支当期） | 26.301.70438 |
+| 无线解锁模块 | 按 6.6.144 重建，`depends=compat` |
+| IB / SDK | `openwrt-imagebuilder-24.10.8-ramips-mt7621`、`openwrt-sdk-24.10.8-ramips-mt7621_gcc-13.3.0_musl` |
+
+原因：24.10.8 是 24.10 分支的当期维护版，所有包来自同一套 feed，消除了
+0.12.x 的版本混装；同时设备侧从 24.10.1 刷入属于正常升级。
+
+待办：R3G 完整版按同一基线重编（`VERSION=0.14.0`），复用 E.6 的解锁模块
+重建结果——R3G 与 R4A 同属 `ramips/mt7621`，内核相同，模块可直接共用。
+R3G 重编后仍需真实校园环境验证。

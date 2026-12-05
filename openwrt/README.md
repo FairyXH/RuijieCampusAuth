@@ -59,6 +59,11 @@ openwrt/
 | R3G（128 MiB NAND）及更大 | **完整版** | `build-image.sh` | UA3F、OpenClash+mihomo、ZeroTier、frpc、Vantage、vnstat、USB 全家桶 |
 | R4A（16 MiB NOR）及同级 | **精简版** | `build-target.sh` + `profiles/*.env` | UA2F、SQM/SQM 同步、nlbwmon、UPnP、WoL、mwan3、watchcat、Vantage、无线解锁 |
 
+**基线版本：OpenWrt 24.10.8**（2026-12-05 起）。两档统一用 24.10.8 的
+IB/SDK 构建，内核 6.6.144、backports 6.12.96；无线解锁模块按该内核重建。
+不要混用不同 release 的 IB 与包索引——0.12.x 曾因缓存索引出现
+"24.10.0 内核 + 2026 LuCI"的混装。
+
 判断依据是**可用镜像分区**，不是闪存标称容量：R3G 的 `IMAGE_SIZE` 足够容纳
 完整版，R4A 的上限是 14,848 KiB。落在这条线以下的一律走精简版，不要试图
 往 16 MiB 机型塞 UA3F（安装后 17.8 MB）。
