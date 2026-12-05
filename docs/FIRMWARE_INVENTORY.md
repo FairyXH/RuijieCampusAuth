@@ -554,9 +554,10 @@ R3G 重编后仍需真实校园环境验证。
   `/dev/net/tun` 存在；节点 ID **`162dcb1541`**；加入
   `a581878f7d17481a` 后状态 `ACCESS_DENIED`（私网，待 ZeroTier Central
   授权），`info` 为 `ONLINE`，Planet 与网络内 LEAF 均为 DIRECT
-- LuCI 页面实测（登录后用浏览器打开）：菜单“服务 → ZeroTier”出现，
+- LuCI 页面实测（登录后用浏览器打开）：0.13.1 时菜单在“服务 → ZeroTier”，
   启停/端口/网络段/四个 allow 开关与实时状态均正常，中文词条生效，
   `zerotier-cli -j` 的节点 ID、版本、在线、网络状态都正确渲染
+  （0.13.2 起入口改到 **VPN → ZeroTier**，见下）
 - 无线：2.4G ch1 20dBm、5G ch149 VHT80 23dBm；`blockdfschan=0`；
   5G 共 28 个信道，`52/100/140` 可用且无 disabled/no-IR
 - 稳定观察（8 分钟）：load 0.01，内存可用 21MB，dmesg 仅 MT7621 两条
@@ -571,9 +572,24 @@ R3G 重编后仍需真实校园环境验证。
 - `rootfs_data` 是 rootfs 分区尾部剩余空间，不是固定 3MiB。镜像比
   0.13.0 大约 0.9MB，overlay 相应从 3.0MB 降到 2.1MB（可用 1.8MB）。
   ZeroTier 的 `libstdcpp` 占大头；如需更多 overlay 只能减包。
-- 本版镜像里的 `settings.js` 保留了一个 `sectiontitle` 钩子；
+- 0.13.1 镜像里的 `settings.js` 保留了一个 `sectiontitle` 钩子；
   LuCI 的 `form.TypedSection` 固定用 UCI 段名作小标题（此处显示
-  `CFGxxxxxx`），该钩子对 TypedSection 无效。仓库源码已删除，行为无差异，
-  下次重编即消失。
+  `CFGxxxxxx`），该钩子对 TypedSection 无效。仓库源码已删除，0.13.2
+  起镜像里不再包含，行为无差异。
+
+### 0.13.2：ZeroTier 菜单移到 VPN（2026-12-06）
+
+- 0.13.1 把入口放在 `admin/services/zerotier`。LuCI 自带顶级
+  `admin/vpn`（`luci-base.json`，order 70，`firstchild`，没有子项时
+  整个分组不显示），按惯例应放在 VPN 下，用户找不到入口。
+- 0.13.2 改为 `admin/vpn/zerotier`，URL
+  `/cgi-bin/luci/admin/vpn/zerotier`；VPN 分组因此出现。
+- **LuCI 菜单树按登录会话缓存**：只删 `/tmp/luci-indexcache.*`
+  不够，改 `menu.d` 后必须注销重登才会刷新。`99-luci-cache-bust`
+  只清 indexcache 与静态资源版本，不清会话菜单。
+- 镜像 12,977,250 B，SHA256
+  `d1ca8a41da11e58443b7e0d7d959fdc5795a91499338c275b63a5c6ad5d1c044`；
+  包清单、尺寸与 0.13.1 相同，只有菜单路径和视图源码清理的差异。
+- 0.13.1 产物移入工具包 `Backup/firmware-0.13.1/`。
 
 
