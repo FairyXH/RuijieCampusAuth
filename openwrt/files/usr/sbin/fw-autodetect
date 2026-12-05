@@ -85,10 +85,26 @@ if [ -f /etc/config/sqm ]; then
 		speed=$(cat "/sys/class/net/$dev/speed" 2>/dev/null)
 	case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
 	if [ "$speed" -ge 10 ]; then
+		# uci refuses to set an option on a section that does not exist
+		# ("Invalid argument"), and a preserved config may predate the
+		# br-lan queue. Declare the section first when it is missing.
+		if ! uci -q get sqm.lan >/dev/null 2>&1; then
+			uci -q set sqm.lan=queue
+			uci -q set sqm.lan.enabled='0'
+			uci -q set sqm.lan.interface='br-lan'
+			uci -q set sqm.lan.qdisc='cake'
+			uci -q set sqm.lan.script='piece_of_cake.qos'
+			uci -q set sqm.lan.iqdisc_opts='dual-srchost'
+			uci -q set sqm.lan.eqdisc_opts='dual-dsthost'
+			uci -q set sqm.lan.linklayer='ethernet'
+			uci -q set sqm.lan.overhead='0'
+		fi
+		# sysfs reports Mbit/s; sqm rates are kbit/s (95% of the link).
+		rate_kbit=$((speed * 950))
 		uci -q set sqm.lan.link_speed="$speed"
-		uci -q set sqm.lan.download="$((speed * 95 / 100))"
-		uci -q set sqm.lan.upload="$((speed * 95 / 100))"
-		log "sqm=link ${speed}Mbit prefilled, enabled=$(uci -q get sqm.lan.enabled)"
+		uci -q set sqm.lan.download="$rate_kbit"
+		uci -q set sqm.lan.upload="$rate_kbit"
+		log "sqm=link ${speed}Mbit prefilled ${rate_kbit}kbit, enabled=$(uci -q get sqm.lan.enabled)"
 	else
 		log "sqm=link speed unknown, rates left empty"
 	fi
