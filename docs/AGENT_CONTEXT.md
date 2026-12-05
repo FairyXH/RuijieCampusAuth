@@ -1346,3 +1346,27 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 1. 采样窗口不对称（nft 读慢）→ 改速率比较；
 2. 用 4 秒窗口 + 50 Mbps 流量 → 改 ≥10 秒；
 3. 混方向相加 → 改按方向配对。
+
+## 22. 2026-12-06 R4A 0.13.1：内置 ZeroTier + 自写 LuCI
+
+- 官方 24.10.8 只有 `zerotier` 守护进程，**没有任何
+  `luci-app-zerotier`**（base/packages/luci/routing/telephony 全查过）。
+  本仓库新增 `openwrt/luci-app-zerotier/` 与
+  `scripts/build-ipk-zerotier.sh`；`build-target.sh` 在
+  `EXTRA_PACKAGES` 含 `zerotier` 时自动打入镜像。
+- 身份持久化不要用 keep.d：init 启动先 `rm -rf /var/lib/zerotier-one`，
+  再把 uci 的 `zerotier.global.secret` 写回；secret 已 commit 到
+  conffile，升级后 Node ID 不变。R3G defaults 里原来的 keep.d 规则已删。
+- 修 `fw-autodetect`：补 `sqm.lan` 段声明；速率 Mbit→kbit（×950）。
+- 修 `build-target.sh`：`make clean` 会删 IB `dl/`，改为只清 `tmp/`。
+- 产物 0.13.1：12,977,250 B，239 包，shasum `84e6a68…`；
+  check-image 8 项 PASS。工具包与 checksums 已更新，0.13.0 入 Backup。
+- 现场 R4A 保留配置刷入成功；节点 ID `162dcb1541` 加入
+  `a581878f7d17481a`，状态 `ACCESS_DENIED`——**待用户在 ZeroTier
+  Central 授权**；LuCI 页面已在浏览器实测通过。
+- overlay 从 3.0MB 降到 2.1MB（可用 1.8MB）：`rootfs_data` 是 rootfs
+  分区尾部剩余空间，镜像变大就等比缩小，不是固定 3MiB。
+- 细节见 `docs/FIRMWARE_INVENTORY.md` E.8。
+- 下一步：R3G 完整版按 24.10.8 重编 0.14.0（待真实校园验证）；
+  R4A 待授权后验证 ZT 地址与远程访问。
+

@@ -474,3 +474,106 @@ dl 缓存里的 2026 索引（`luci-base 26.301`）。为消除该隐患并给�
 待办：R3G 完整版按同一基线重编（`VERSION=0.14.0`），复用 E.6 的解锁模块
 重建结果——R3G 与 R4A 同属 `ramips/mt7621`，内核相同，模块可直接共用。
 R3G 重编后仍需真实校园环境验证。
+
+## E.8 2026-12-06：R4A 0.13.1（内置 ZeroTier + 自写 LuCI）
+
+### 产物
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `MiR4A_V1_Openwrt_0.13.1_sysupgrade.bin`，12,977,250 B |
+| SHA256 | `84e6a68957112721421ad4b474512b915788f3ce8addbb040616985050beb04f` |
+| 包数 | 239（0.13.0 为 233） |
+| 分区余量 | 12,977,250 / 15,204,352（14.6%） |
+| 新增包 | `zerotier 1.14.1-r3`、`kmod-tun 6.6.144-r1`、`luci-app-zerotier 1.0.0`（本仓库） |
+
+### 官方 feed 没有 ZeroTier 的 LuCI
+
+核对 24.10.8 的 `base` / `packages` / `luci` / `routing` / `telephony`
+索引：只有守护进程 `zerotier`，没有任何 `luci-app-zerotier`；上游文档也只
+给出 UCI 用法。因此前端按 `luci-app-ua2f` 的方式在仓库内自写：
+
+- `openwrt/luci-app-zerotier/`：菜单（服务 → ZeroTier，order 65）、
+  ACL（uci `zerotier` + `zerotier-cli`/init 脚本 exec）、JS 视图、
+  `zerotier.zh-cn.lmo`
+- 视图功能：启停、监听端口、网络段增删（16 位十六进制校验）、
+  `allow_managed/global/default/dns`、节点 ID/版本/在线状态与各网络
+  状态（`zerotier-cli -j` 只读展示）
+- `scripts/build-ipk-zerotier.sh` 打包；`build-target.sh` 在
+  `EXTRA_PACKAGES` 含 `zerotier` 时自动构建并加入镜像
+- `check-image.sh` 的词条检查加入 `zerotier` 域
+
+### 身份持久化：不要用 keep.d
+
+包内 `/etc/init.d/zerotier` 的行为：
+
+1. 启动时 `rm -rf /var/lib/zerotier-one`
+2. 未设 `config_path` 时在该目录重建 `networks.d`，并从 uci 的
+   `zerotier.global.secret` 写回 `identity.secret`；secret 为空则用
+   `zerotier-idtool generate` 生成后 **`uci commit zerotier`**
+
+因此节点身份实际存在 `/etc/config/zerotier`（conffile，sysupgrade 必保），
+`/lib/upgrade/keep.d/zerotier` 指向 tmpfs 没有意义——即使保留，下一次
+启动也会被删。0.13.0 及更早的 R3G defaults 里那条 keep.d 规则已删除。
+运行状态留在 tmpfs，不产生闪存写入。
+
+首启还会删除包自带的公网 “Earth” 示例网络
+（`8056c2e21c000001`），避免只勾“启用”就加入公共网络；只删 section 名为
+`earth` 且 ID 仍为示例值的情况，用户自建网络不受影响。
+
+### 同批修掉的两个 bug
+
+- `fw-autodetect`：保留配置升级后若 `sqm.lan` 段不存在，直接 `uci set`
+  会 `Invalid argument`；改为先声明段再写值。链路速率是 Mbit，sqm 用
+  kbit，改为 `speed * 950`（95%）。
+- `build-target.sh`：`make clean` 会删除 Image Builder 的 `dl/`，导致每次
+  构建全量重下；本次就因一次镜像站抖动失败 108 个包。改为只清 `tmp/`，
+  `dl/` 跨构建保留；失败后预置缓存即可续跑。
+
+### 出厂检查（0.13.1）
+
+| 检查 | 结果 |
+|---|---|
+| shell 语法（镜像 busybox + qemu） | 101 个，0 失败 |
+| LuCI menu/ACL JSON | 38 个，0 无效 |
+| uci 配置解析 | 20 个，0 失败 |
+| rc.d 链接 | 48 个，0 悬空 |
+| ELF NEEDED | 304 个，0 缺失 |
+| LuCI 视图 | 69 条，0 缺失 |
+| 中文词条 | ua2f / zerotier / ruijie-auth 均在 |
+| 解锁模块 | `1185483e…`（6.6.144），与 SDK 产物一致 |
+
+### 刷入与设备验证（2026-12-06，现场 R4A）
+
+- 刷前：`sysupgrade -T` 通过；配置备份
+  `Backup/cfg-2026-12-06-pre0131/`；镜像 sha256 在设备上复核一致
+- `sysupgrade` 保留配置，重启后 `24.10.8 r29233`，LAN 10.0.0.1、
+  SSID `ZXH-WiFi4` / `ZXH`、`sqm.lan`（950000 kbit、enabled=0）均保留
+- 首启 `uci-defaults` 正常执行并被清除；`zerotier.earth` 示例网络已删除
+- ZeroTier：`zerotier 1.14.1-r3` 运行，`kmod-tun` 已加载、
+  `/dev/net/tun` 存在；节点 ID **`162dcb1541`**；加入
+  `a581878f7d17481a` 后状态 `ACCESS_DENIED`（私网，待 ZeroTier Central
+  授权），`info` 为 `ONLINE`，Planet 与网络内 LEAF 均为 DIRECT
+- LuCI 页面实测（登录后用浏览器打开）：菜单“服务 → ZeroTier”出现，
+  启停/端口/网络段/四个 allow 开关与实时状态均正常，中文词条生效，
+  `zerotier-cli -j` 的节点 ID、版本、在线、网络状态都正确渲染
+- 无线：2.4G ch1 20dBm、5G ch149 VHT80 23dBm；`blockdfschan=0`；
+  5G 共 28 个信道，`52/100/140` 可用且无 disabled/no-IR
+- 稳定观察（8 分钟）：load 0.01，内存可用 21MB，dmesg 仅 MT7621 两条
+  PCI BAR 常规告警，logread 无崩溃；nlbwmon 的 netlink 缓冲区提示为
+  已知无害项
+- 自动探测：`device=wan gateway=192.168.1.1`、`sqm=link 1000Mbit
+  prefilled 950000kbit enabled=0`、`mwan3=disabled (single uplink)`、
+  `watchcat=targets(192.168.1.1)`
+
+### 已知项（不影响功能）
+
+- `rootfs_data` 是 rootfs 分区尾部剩余空间，不是固定 3MiB。镜像比
+  0.13.0 大约 0.9MB，overlay 相应从 3.0MB 降到 2.1MB（可用 1.8MB）。
+  ZeroTier 的 `libstdcpp` 占大头；如需更多 overlay 只能减包。
+- 本版镜像里的 `settings.js` 保留了一个 `sectiontitle` 钩子；
+  LuCI 的 `form.TypedSection` 固定用 UCI 段名作小标题（此处显示
+  `CFGxxxxxx`），该钩子对 TypedSection 无效。仓库源码已删除，行为无差异，
+  下次重编即消失。
+
+
