@@ -399,3 +399,57 @@ R4A 部署注意：当前实机为官方 24.10.1（6.6.86），本镜像基于 2
 
 已同步到 `D:\Files\Develop\OpenWrt\MiR4A_V1-Openwrt\`（0.12.0 产物已替换），
 `checksums.txt` 重算。R3G 侧保持 0.12.0，等真实校园环境测试后再改。
+
+## E.6 2026-12-05：R4A 0.13.0（OpenWrt 24.10.8，全量一致 feed）
+
+### 起因
+
+0.12.x 的镜像存在版本混装：kernel/base-files 来自 24.10.0，而 LuCI 来自
+dl 缓存里的 2026 索引（`luci-base 26.301`）。为消除该隐患并给设备一条
+正常升级路径，改用 **24.10.8 + 干净 IB**，所有包来自同一套 feed。
+
+### 构建要点
+
+| 项 | 值 |
+|---|---|
+| Image Builder | `openwrt-imagebuilder-24.10.8-ramips-mt7621.Linux-x86_64` |
+| SDK | `openwrt-sdk-24.10.8-ramips-mt7621_gcc-13.3.0_musl` |
+| 内核 | 6.6.144 |
+| mac80211 | backports **6.12.96** |
+| 解锁模块 | 4 个补丁干净应用；vermagic `6.6.144 SMP mod_unload MIPS32_R2 32BIT`、`depends=compat`；兜底规则表（2402/2482/40、2474/2494/20、5150/5925/160）已植入；ipk `0846b81c…` |
+| 产物 | sysupgrade 12,059,746 B，SHA256 `8ce8f072…`，233 包，余量 20.8% |
+
+### 检查结果
+
+新增 `scripts/check-image.sh`，对 staged rootfs 做 8 类检查，0.13.0 全部通过：
+
+- 99 个 shell 脚本（镜像自带 busybox + qemu）语法 OK
+- 36 个 LuCI 菜单/ACL JSON 有效
+- 19 个 uci 配置可解析
+- 47 个 rc.d 链接无悬空
+- 299 个 ELF 的动态库依赖全部满足
+- 68 条 LuCI 菜单视图存在（Vantage 的 dashboard 由 `depends.fs` 自保护）
+- ua2f / ruijie-auth 中文词条在位
+- 无预设 root 密码（出厂默认，刷后需自行设置）
+
+### 交付
+
+- 工具包更新：`MiR4A_V1_Openwrt_0.13.0_*`、`…_ruijie-auth_0.13.0.ipk`、
+  `…_kmod-cfg80211_6.6.144.ipk`；0.12.1 移入 `Backup/firmware-0.12.1/`
+- 配置备份：`Backup/cfg-2026-12-05/`（`sysupgrade -b` 归档 + UCI 导出 +
+  无线原文）
+- 从设备当前 24.10.1 刷 0.13.0 属于升级，`sysupgrade` 不需要 `-F`
+
+### 24.10.8 解锁模块重建手册（下次升版照此做）
+
+1. 下载 IB + SDK + `openwrt-24.10.8.tar.gz`（源码包在 codeload，镜像站无）
+2. SDK 解压后若缺 `host/`：`mkdir -p host`（空目录未被 tar 保留）
+3. `cp -a <src>/package/kernel/mac80211 sdk/package/kernel/`
+4. 把 `source-patches/wireless-unlock/35*.patch` 放进
+   `package/kernel/mac80211/patches/subsys/`
+5. backports 源码从 `https://sources.openwrt.org/backports-<ver>.tar.zst`
+   预置到 `sdk/dl/`（GitHub releases 在境内过慢），校验 `PKG_HASH`
+6. `.config` 选 `CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-4a-gigabit`
+   + `CONFIG_PACKAGE_kmod-cfg80211`
+7. `make package/kernel/mac80211/compile`；产物
+   `bin/targets/ramips/mt7621/packages/kmod-cfg80211_*.ipk`
