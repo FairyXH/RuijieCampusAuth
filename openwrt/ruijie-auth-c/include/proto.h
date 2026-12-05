@@ -109,4 +109,67 @@ int build_mschap_response(const mschap_challenge *ch,
                           const uint8_t peer[16],
                           uint8_t *out, size_t outcap, size_t *outlen);
 
+/* ---- GBK ----------------------------------------------------------- */
+
+/* Decodes two-byte GBK into UTF-8. Returns 0 on success, -1 on any byte
+ * sequence the table cannot map (four-byte GB18030 included). */
+int gbk_decode(const uint8_t *in, size_t len,
+               uint8_t *out, size_t outcap, size_t *outlen);
+
+/* ---- EAPOL --------------------------------------------------------- */
+
+#define EAPOL_ETHERTYPE 0x888E
+#define EAP_REQUEST 1
+#define EAP_RESPONSE 2
+#define EAP_IDENTITY 1
+#define EAP_MD5 4
+
+/* 802.1X data frame. The private tail is appended after the EAP packet and
+ * stays outside the EAPOL length field. */
+int build_frame(const char *source, const char *destination,
+                const uint8_t *eap, size_t eap_len,
+                const uint8_t *tail, size_t tail_len,
+                uint8_t *out, size_t outcap, size_t *outlen);
+
+/* EAPOL-Start (type 1) or EAPOL-Logoff (type 2). */
+int build_control(const char *source, const char *destination, uint8_t type,
+                  const uint8_t *tail, size_t tail_len,
+                  uint8_t *out, size_t outcap, size_t *outlen);
+
+size_t identity_response(uint8_t identifier,
+                         const uint8_t *identity, size_t identity_len,
+                         uint8_t *out, size_t outcap);
+
+size_t md5_response(uint8_t identifier,
+                    const uint8_t *password, size_t password_len,
+                    const uint8_t *challenge, size_t challenge_len,
+                    const uint8_t *identity, size_t identity_len,
+                    uint8_t *out, size_t outcap);
+
+/* Parses an EAPOL data frame; *eap points into frame and excludes the tail. */
+int try_parse_eap(const uint8_t *frame, size_t len,
+                  uint8_t *code, uint8_t *identifier,
+                  const uint8_t **eap, size_t *eap_len);
+
+#define MESSAGE_MAX 192
+#define MESSAGE_CAP 16
+
+/* Extracts GB18030 server messages the way ExtractServerMessages does.
+ * Returns the number written, deduplicated and in wire order. */
+int extract_server_messages(const uint8_t *eap, size_t len,
+                            char out[][MESSAGE_MAX], int cap);
+
+/* ---- PEAP framing -------------------------------------------------- */
+
+#define TUNNEL_PEAP 0
+#define TUNNEL_EAPTLS 1
+#define EAP_TLS 13
+#define EAP_PEAP 25
+
+int build_tunnel_response(int mode, const uint8_t *payload, size_t len,
+                          uint8_t *out, size_t outcap, size_t *outlen);
+int is_tunnel_request(const uint8_t *packet, size_t len, int mode);
+int try_parse_tunnel(const uint8_t *packet, size_t len, int mode,
+                     uint8_t *flags, const uint8_t **payload, size_t *payload_len);
+
 #endif /* RUIJIE_PROTO_H */

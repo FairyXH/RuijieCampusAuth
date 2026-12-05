@@ -253,6 +253,195 @@ static void dispatch(char *line, int line_no)
             return;
         }
         check_bin("MSRESP", tok[5], out, outlen, line_no);
+    } else if (strcmp(tok[0], "EAPF") == 0 && ntok == 6) {
+        char src[MAX_BIN], dst[MAX_BIN];
+        uint8_t eap[MAX_BIN], tail[MAX_BIN], out[MAX_BIN];
+        int el, tl, rc;
+        size_t outlen = 0;
+
+        if (hex_to_text(tok[1], src, sizeof src) < 0) return;
+        if (hex_to_text(tok[2], dst, sizeof dst) < 0) return;
+        el = unhex(tok[3], eap, sizeof eap);
+        tl = unhex(tok[4], tail, sizeof tail);
+        if (el < 0 || tl < 0) return;
+        rc = build_frame(src, dst, eap, (size_t)el, tl ? tail : NULL, (size_t)tl,
+                         out, sizeof out, &outlen);
+        checks++;
+        if (strcmp(tok[5], "ERR") == 0) {
+            if (rc == 0) {
+                printf("FAIL line %d: EAPF expected rejection\n", line_no);
+                failures++;
+            }
+            return;
+        }
+        if (rc != 0) {
+            printf("FAIL line %d: EAPF returned %d\n", line_no, rc);
+            failures++;
+            return;
+        }
+        check_bin("EAPF", tok[5], out, outlen, line_no);
+    } else if (strcmp(tok[0], "EAPC") == 0 && ntok == 6) {
+        char src[MAX_BIN], dst[MAX_BIN];
+        uint8_t tail[MAX_BIN], out[MAX_BIN];
+        int tl, rc;
+        size_t outlen = 0;
+        uint8_t typ = (uint8_t)atoi(tok[3]);
+
+        if (hex_to_text(tok[1], src, sizeof src) < 0) return;
+        if (hex_to_text(tok[2], dst, sizeof dst) < 0) return;
+        tl = unhex(tok[4], tail, sizeof tail);
+        if (tl < 0) return;
+        rc = build_control(src, dst, typ, tl ? tail : NULL, (size_t)tl,
+                           out, sizeof out, &outlen);
+        checks++;
+        if (strcmp(tok[5], "ERR") == 0) {
+            if (rc == 0) {
+                printf("FAIL line %d: EAPC expected rejection\n", line_no);
+                failures++;
+            }
+            return;
+        }
+        if (rc != 0) {
+            printf("FAIL line %d: EAPC returned %d\n", line_no, rc);
+            failures++;
+            return;
+        }
+        check_bin("EAPC", tok[5], out, outlen, line_no);
+    } else if (strcmp(tok[0], "IDRESP") == 0 && ntok == 4) {
+        uint8_t identity[MAX_BIN], out[MAX_BIN];
+        int n, ident = atoi(tok[1]);
+        size_t got;
+
+        n = unhex(tok[2], identity, sizeof identity);
+        if (n < 0) return;
+        got = identity_response((uint8_t)ident, identity, (size_t)n, out, sizeof out);
+        check_bin("IDRESP", tok[3], out, got, line_no);
+    } else if (strcmp(tok[0], "MD5RESP") == 0 && ntok == 6) {
+        uint8_t pass[MAX_BIN], chal[MAX_BIN], identity[MAX_BIN], out[MAX_BIN];
+        int pl, cl, il, ident = atoi(tok[1]);
+        size_t got;
+
+        pl = unhex(tok[2], pass, sizeof pass);
+        cl = unhex(tok[3], chal, sizeof chal);
+        il = unhex(tok[4], identity, sizeof identity);
+        if (pl < 0 || cl < 0 || il < 0) return;
+        got = md5_response((uint8_t)ident, pass, (size_t)pl, chal, (size_t)cl,
+                           identity, (size_t)il, out, sizeof out);
+        check_bin("MD5RESP", tok[5], out, got, line_no);
+    } else if (strcmp(tok[0], "PARSE") == 0 && ntok >= 2) {
+        uint8_t frame[MAX_BIN];
+        const uint8_t *eap = NULL;
+        size_t eaplen = 0;
+        uint8_t code = 0, ident = 0;
+        int rc, flen;
+
+        flen = unhex(tok[1], frame, sizeof frame);
+        if (flen < 0) return;
+        rc = try_parse_eap(frame, (size_t)flen, &code, &ident, &eap, &eaplen);
+        checks++;
+        if (ntok == 3 && strcmp(tok[2], "ERR") == 0) {
+            if (rc == 0) {
+                printf("FAIL line %d: PARSE expected rejection\n", line_no);
+                failures++;
+            }
+            return;
+        }
+        if (rc != 0) {
+            printf("FAIL line %d: PARSE returned %d\n", line_no, rc);
+            failures++;
+            return;
+        }
+        if (ntok != 5) return;
+        if (code != (uint8_t)atoi(tok[2]) || ident != (uint8_t)atoi(tok[3])) {
+            printf("FAIL line %d: PARSE code/ident want %s/%s got %u/%u\n",
+                   line_no, tok[2], tok[3], code, ident);
+            failures++;
+            return;
+        }
+        check_bin("PARSE", tok[4], eap, eaplen, line_no);
+    } else if (strcmp(tok[0], "MSGS") == 0 && ntok >= 3) {
+        uint8_t eap[MAX_BIN];
+        char got[MESSAGE_CAP][MESSAGE_MAX];
+        int n, want, i, el;
+
+        el = unhex(tok[1], eap, sizeof eap);
+        if (el < 0) return;
+        n = extract_server_messages(eap, (size_t)el, got, MESSAGE_CAP);
+        want = atoi(tok[2]);
+        checks++;
+        if (n != want || ntok != 3 + want) {
+            printf("FAIL line %d: MSGS want %d got %d\n", line_no, want, n);
+            failures++;
+            return;
+        }
+        for (i = 0; i < n; i++) {
+            uint8_t expected[MESSAGE_MAX];
+            int elen = unhex(tok[3 + i], expected, sizeof expected);
+            if (elen < 0 || !same(expected, (size_t)elen,
+                                  (const uint8_t *)got[i], strlen(got[i]))) {
+                printf("FAIL line %d: MSGS[%d] mismatch\n", line_no, i);
+                failures++;
+                return;
+            }
+        }
+    } else if (strcmp(tok[0], "TUNRESP") == 0 && ntok == 4) {
+        uint8_t payload[MAX_BIN], out[MAX_BIN];
+        int pl, rc;
+        size_t outlen = 0;
+
+        pl = unhex(tok[2], payload, sizeof payload);
+        if (pl < 0) return;
+        rc = build_tunnel_response(atoi(tok[1]), payload, (size_t)pl,
+                                   out, sizeof out, &outlen);
+        checks++;
+        if (rc != 0) {
+            printf("FAIL line %d: TUNRESP returned %d\n", line_no, rc);
+            failures++;
+            return;
+        }
+        check_bin("TUNRESP", tok[3], out, outlen, line_no);
+    } else if (strcmp(tok[0], "TUNREQ") == 0 && ntok == 4) {
+        uint8_t packet[MAX_BIN];
+        int pl = unhex(tok[1], packet, sizeof packet);
+        int want = atoi(tok[3]);
+        int got;
+        if (pl < 0) return;
+        got = is_tunnel_request(packet, (size_t)pl, atoi(tok[2]));
+        checks++;
+        if (got != want) {
+            printf("FAIL line %d: TUNREQ want %d got %d\n", line_no, want, got);
+            failures++;
+        }
+    } else if (strcmp(tok[0], "TUNPARSE") == 0 && ntok >= 3) {
+        uint8_t packet[MAX_BIN], flags = 0;
+        const uint8_t *payload = NULL;
+        size_t plen = 0;
+        int rc, flen;
+
+        flen = unhex(tok[1], packet, sizeof packet);
+        if (flen < 0) return;
+        rc = try_parse_tunnel(packet, (size_t)flen, atoi(tok[2]), &flags, &payload, &plen);
+        checks++;
+        if (ntok == 4 && strcmp(tok[3], "ERR") == 0) {
+            if (rc == 0) {
+                printf("FAIL line %d: TUNPARSE expected rejection\n", line_no);
+                failures++;
+            }
+            return;
+        }
+        if (rc != 0) {
+            printf("FAIL line %d: TUNPARSE returned %d\n", line_no, rc);
+            failures++;
+            return;
+        }
+        if (ntok != 5) return;
+        if (flags != (uint8_t)atoi(tok[3])) {
+            printf("FAIL line %d: TUNPARSE flags want %s got %u\n",
+                   line_no, tok[3], flags);
+            failures++;
+            return;
+        }
+        check_bin("TUNPARSE", tok[4], payload, plen, line_no);
     } else if (strcmp(tok[0], "TAIL") == 0) {
         /* TAIL user pass mac ip mask gw dhcp ipstr ipv6 sid iv nonce fp svc
          *      ver flag hdrflag out

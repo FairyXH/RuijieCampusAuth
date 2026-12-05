@@ -72,6 +72,203 @@ func raw(data []byte) []byte {
 	return b
 }
 
+// eapWithMessages builds an EAP result packet carrying GB18030 private
+// sections. declared forces the 6th byte of each section (0 disables the
+// declared-length candidate, exactly like the parser's `declared > 0` test).
+func eapWithMessages(declared int, texts ...string) []byte {
+	eap := []byte{3, 1, 0, 0}
+	for _, text := range texts {
+		gbk, err := protocol.GB18030Encode(text)
+		if err != nil {
+			panic(err)
+		}
+		eap = append(eap, 0x00, 0x00, 0x13, 0x11, 0x00, byte(declared))
+		eap = append(eap, gbk...)
+	}
+	eap[2] = byte(len(eap) >> 8)
+	eap[3] = byte(len(eap))
+	return eap
+}
+
+func emitEAPOL() {
+	const src = "aa:bb:cc:dd:ee:ff"
+	groups := []string{"01:d0:f8:00:00:03", "01:80:c2:00:00:03", "ff:ff:ff:ff:ff:ff"}
+	tails := [][]byte{nil, mustHex("00112233"), make([]byte, 569)}
+	eaps := [][]byte{
+		protocol.IdentityResponse(1, []byte("student")),
+		protocol.MD5Response(9, []byte("pw"),
+			mustHex("00112233445566778899AABBCCDDEEFF"), []byte("student")),
+		mustHex("03010004"),
+	}
+
+	for _, g := range groups {
+		for i, eap := range eaps {
+			tail := tails[i]
+			frame, err := protocol.BuildFrame(src, g, eap, tail)
+			if err != nil {
+				line("EAPF %s %s %s %s ERR", hs(src), hs(g), h(eap), h(tail))
+				continue
+			}
+			line("EAPF %s %s %s %s %s", hs(src), hs(g), h(eap), h(tail), h(frame))
+		}
+		for _, typ := range []byte{1, 2} {
+			for _, tail := range tails {
+				frame, err := protocol.BuildControl(src, g, typ, tail)
+				if err != nil {
+					line("EAPC %s %s %d %s ERR", hs(src), hs(g), typ, h(tail))
+					continue
+				}
+				line("EAPC %s %s %d %s %s", hs(src), hs(g), typ, h(tail), h(frame))
+			}
+		}
+	}
+
+	// Invalid MACs must be rejected on both sides.
+	{
+		_, err := protocol.BuildFrame("zz:bb:cc:dd:ee:ff", groups[0], eaps[0], nil)
+		if err != nil {
+			line("EAPF %s %s %s - ERR", hs("zz:bb:cc:dd:ee:ff"), hs(groups[0]), h(eaps[0]))
+		}
+		_, err = protocol.BuildControl(src, "aa:bb", 1, nil)
+		if err != nil {
+			line("EAPC %s %s 1 - ERR", hs(src), hs("aa:bb"))
+		}
+	}
+
+	// Identity and MD5 responses.
+	for _, ident := range []byte{0, 1, 7, 255} {
+		for _, name := range []string{"", "student", "中文身份"} {
+			line("IDRESP %d %s %s", ident, hs(name),
+				h(protocol.IdentityResponse(ident, []byte(name))))
+		}
+	}
+	challenges := [][]byte{
+		mustHex("00112233445566778899AABBCCDDEEFF"),
+		mustHex("FFEEDDCCBBAA99887766554433221100"),
+	}
+	for _, ident := range []byte{0, 3, 200} {
+		for _, pass := range []string{"", "pw", "Zxh20051019@"} {
+			for _, ch := range challenges {
+				line("MD5RESP %d %s %s %s %s", ident, hs(pass), h(ch),
+					hs("student"), h(protocol.MD5Response(ident, []byte(pass), ch, []byte("student"))))
+			}
+		}
+	}
+
+	// Parsing: valid frames, then malformed ones.
+	for i, eap := range eaps {
+		frame, _ := protocol.BuildFrame(src, groups[0], eap, tails[i])
+		code, ident, parsed, ok := protocol.TryParseEAP(frame)
+		if !ok {
+			line("PARSE %s ERR", h(frame))
+			continue
+		}
+		line("PARSE %s %d %d %s", h(frame), code, ident, h(parsed))
+	}
+	bad := [][]byte{
+		nil,
+		mustHex("aabbccddeeff112233445566888e0101000400"),
+		mustHex("aabbccddeeff11223344556699990101000400"),
+		mustHex("aabbccddeeff112233445566888e0102000400"),
+		mustHex("aabbccddeeff112233445566888e017f00030000"),
+		mustHex("aabbccddeeff112233445566888e010100080001020304"),
+	}
+	for _, frame := range bad {
+		code, ident, parsed, ok := protocol.TryParseEAP(frame)
+		if !ok {
+			line("PARSE %s ERR", h(frame))
+			continue
+		}
+		line("PARSE %s %d %d %s", h(frame), code, ident, h(parsed))
+	}
+
+	// Server messages: declared length on/off, duplicates, ASCII, empty.
+	msgCases := [][]byte{
+		eapWithMessages(0, "认证成功，欢迎使用"),
+		eapWithMessages(255, "密码错误"),
+		eapWithMessages(0, "认证成功", "欢迎使用"),
+		eapWithMessages(0, "重复消息", "重复消息"),
+		eapWithMessages(0, "hello world"),
+		eapWithMessages(0),
+		eapWithMessages(1, "登录成功"),
+		eapWithMessages(6, "已达到最大在线数"),
+	}
+	for _, eap := range msgCases {
+		msgs := protocol.ExtractServerMessages(eap)
+		fields := fmt.Sprintf("MSGS %s %d", h(eap), len(msgs))
+		for _, m := range msgs {
+			fields += " " + hs(m)
+		}
+		line("%s", fields)
+	}
+
+	// Randomized message mixes.
+	pool := []string{"认证成功", "密码错误", "账号已在线", "请稍后重试",
+		"欢迎使用校园网", "IP地址冲突", "已达到最大在线数"}
+	rng2 := rand.New(rand.NewSource(771026))
+	for i := 0; i < 60; i++ {
+		n := 1 + rng2.Intn(3)
+		var texts []string
+		for j := 0; j < n; j++ {
+			texts = append(texts, pool[rng2.Intn(len(pool))])
+		}
+		declared := 0
+		if rng2.Intn(2) == 0 {
+			declared = 255
+		}
+		eap := eapWithMessages(declared, texts...)
+		msgs := protocol.ExtractServerMessages(eap)
+		fields := fmt.Sprintf("MSGS %s %d", h(eap), len(msgs))
+		for _, m := range msgs {
+			fields += " " + hs(m)
+		}
+		line("%s", fields)
+	}
+}
+
+func emitPEAP() {
+	payloads := [][]byte{nil, []byte{0x00}, mustHex("0102030405060708090A"),
+		make([]byte, 1400)}
+	for _, mode := range []int{0, 1} {
+		for _, payload := range payloads {
+			out := protocol.BuildTunnelResponseForVector(protocol.TunnelMode(mode), payload)
+			line("TUNRESP %d %s %s", mode, h(payload), h(out))
+		}
+	}
+
+	type reqCase struct {
+		packet []byte
+		mode   int
+	}
+	cases := []reqCase{
+		{[]byte{1, 5, 0, 6, 25, 0x80}, 0},
+		{[]byte{1, 5, 0, 6, 13, 0x00}, 1},
+		{[]byte{1, 5, 0, 6, 25, 0x00}, 1},
+		{[]byte{2, 5, 0, 6, 25, 0x00}, 0},
+		{[]byte{1, 5, 0, 5, 25}, 0},
+		{[]byte{1, 5, 0, 6, 25, 0x80, 0, 0, 0, 0, 0xAA, 0xBB}, 0},
+		{[]byte{1, 5, 0, 6, 25, 0x40, 0xAA}, 0},
+		{[]byte{1, 5, 0, 6, 25, 0x80, 0, 0}, 0},
+	}
+	for _, c := range cases {
+		line("TUNREQ %s %d %d", h(c.packet), c.mode,
+			boolInt(protocol.IsTunnelRequestForVector(c.packet, protocol.TunnelMode(c.mode))))
+		flags, payload, ok := protocol.TryParseTunnelForVector(c.packet, protocol.TunnelMode(c.mode))
+		if !ok {
+			line("TUNPARSE %s %d ERR", h(c.packet), c.mode)
+			continue
+		}
+		line("TUNPARSE %s %d %d %s", h(c.packet), c.mode, flags, h(payload))
+	}
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
 func main() {
 	defer out.Flush()
 
@@ -376,6 +573,12 @@ func main() {
 			h(net.StaticID), h(iv), hs(string(opts.Nonce)), hs(string(opts.Fingerprint)),
 			hs(string(svc)), h(ver), h(flag), opts.HeaderFlag, h(tail))
 	}
+
+	// --- EAPOL framing, EAP responses, server messages ---
+	emitEAPOL()
+
+	// --- PEAP / EAP-TLS tunnel framing ---
+	emitPEAP()
 
 	fmt.Fprintln(out, "END")
 }
