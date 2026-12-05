@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"encoding/hex"
+	"strings"
 	"testing"
 )
 
@@ -76,6 +77,13 @@ func captureNetwork() NetworkInfo {
 
 func captureTail(t *testing.T, iv []byte, nonce, fingerprint string) []byte {
 	t.Helper()
+	// The published checkout redacts the live credentials to placeholders, so
+	// these vectors cannot be rebuilt here. BuildTail rejects the placeholder
+	// MAC, which is correct behaviour; skip rather than assert on data that is
+	// intentionally absent.
+	if strings.Contains(captureUser, "<") || strings.Contains(captureMAC, "<") {
+		t.Skip("capture credentials are redacted in this checkout")
+	}
 	service, err := GB18030Encode(captureService)
 	if err != nil {
 		t.Fatalf("encode service: %v", err)
