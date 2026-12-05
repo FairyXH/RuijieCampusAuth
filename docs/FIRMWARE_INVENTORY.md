@@ -552,8 +552,12 @@ R3G 重编后仍需真实校园环境验证。
 - 首启 `uci-defaults` 正常执行并被清除；`zerotier.earth` 示例网络已删除
 - ZeroTier：`zerotier 1.14.1-r3` 运行，`kmod-tun` 已加载、
   `/dev/net/tun` 存在；节点 ID **`162dcb1541`**；加入
-  `a581878f7d17481a` 后状态 `ACCESS_DENIED`（私网，待 ZeroTier Central
-  授权），`info` 为 `ONLINE`，Planet 与网络内 LEAF 均为 DIRECT
+  `a581878f7d17481a`（ZhangNet）后先显示 `ACCESS_DENIED`，在
+  ZeroTier Central 授权后变为 `OK`，接口 `ztfl6jbr3h`
+  **10.90.5.135/24**，5 个直连 peer，本机经该接口 ping 自身 0 丢包；
+  `info` 为 `ONLINE`
+- 刷 0.13.2 后节点 ID 仍为 `162dcb1541`、地址仍是 `10.90.5.135`，
+  证明密钥跟随 `/etc/config/zerotier`（conffile）跨 sysupgrade 保留
 - LuCI 页面实测（登录后用浏览器打开）：0.13.1 时菜单在“服务 → ZeroTier”，
   启停/端口/网络段/四个 allow 开关与实时状态均正常，中文词条生效，
   `zerotier-cli -j` 的节点 ID、版本、在线、网络状态都正确渲染

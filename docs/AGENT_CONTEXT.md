@@ -1366,8 +1366,9 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
   `admin/vpn/zerotier`（LuCI 自带 `admin/vpn` 分组，空时隐藏）。
   LuCI 菜单树按登录会话缓存，改 menu.d 后必须注销重登才刷新。
 - 现场 R4A 保留配置刷入成功；节点 ID `162dcb1541` 加入
-  `a581878f7d17481a`，状态 `ACCESS_DENIED`——**待用户在 ZeroTier
-  Central 授权**；LuCI 页面已在浏览器实测通过。
+  `a581878f7d17481a`（ZhangNet），已在 Central 授权，状态 `OK`，
+  地址 `10.90.5.135/24`（接口 `ztfl6jbr3h`，5 个直连 peer）。
+  刷 0.13.2 后节点 ID 与地址不变，验证了 uci secret 的跨升级保留。
 - overlay 从 3.0MB 降到 2.1MB（可用 1.8MB）：`rootfs_data` 是 rootfs
   分区尾部剩余空间，镜像变大就等比缩小，不是固定 3MiB。
 - 细节见 `docs/FIRMWARE_INVENTORY.md` E.8。
