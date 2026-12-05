@@ -110,7 +110,7 @@ PY
 
 echo
 echo "== 7. our zh-cn catalogs"
-for d in ua2f ruijie-auth netalive; do
+for d in ua2f zerotier ruijie-auth netalive; do
     f="$R/usr/lib/lua/luci/i18n/$d.zh-cn.lmo"
     if [ -e "$f" ]; then note OK "$d.zh-cn.lmo"; else note SKIP "$d (not in this image)"; fi
 done

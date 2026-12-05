@@ -21,9 +21,6 @@ msgstr "留空使用 9993；设为 0 则由守护进程随机选择端口。"
 msgid "Networks"
 msgstr "网络"
 
-msgid "New network"
-msgstr "新网络"
-
 msgid "Network ID"
 msgstr "网络 ID"
 

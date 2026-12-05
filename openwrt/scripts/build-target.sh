@@ -37,8 +37,8 @@ if [ ! -d "$IB" ]; then
 	IB=$(sh "$ROOT/scripts/fetch-imagebuilder.sh" "$TARGET" "$SUBTARGET" "$OUT/ib")
 fi
 
-# Image Builder's local package index can be emptied by `make clean`. Point
-# its repositories at a reachable mirror; override with MIRROR=official.
+# Point the Image Builder's repositories at a reachable mirror; override
+# with MIRROR=official.
 MIRROR=${MIRROR:-https://mirrors.tuna.tsinghua.edu.cn/openwrt}
 [ "$MIRROR" = "official" ] && MIRROR=https://downloads.openwrt.org
 if [ -f "$IB/repositories.conf" ]; then
@@ -154,8 +154,11 @@ chmod 0755 "$STAGE/usr/sbin/fw-autodetect" \
 chmod 0755 "$STAGE"/etc/uci-defaults/zz* 2>/dev/null || true
 
 cd "$IB"
-mkdir -p "$IB/tmp"
-PATH=/opt/openwrt/gnu-bin:$PATH make clean >/dev/null 2>&1 || true
+# Do not run `make clean`: it also removes dl/, the downloaded package cache,
+# so a single flaky fetch aborts the image and the next attempt has to fetch
+# every package again. The image target already recreates its target root, so
+# only the scratch directory needs clearing.
+rm -rf "$IB/tmp"
 mkdir -p "$IB/tmp"
 PATH=/opt/openwrt/gnu-bin:$PATH make image \
 	PROFILE="$PROFILE" \

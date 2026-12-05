@@ -2,7 +2,6 @@
 'require view';
 'require form';
 'require fs';
-'require uci';
 
 function parseJSON(res) {
 	if (!res || res.code !== 0 || !res.stdout)
@@ -73,9 +72,9 @@ return view.extend({
 		s = m.section(form.TypedSection, 'network', _('Networks'));
 		s.anonymous = false;
 		s.addremove = true;
-		s.sectiontitle = function(sid) {
-			return uci.get('zerotier', sid, 'id') || _('New network');
-		};
+		// A named typed section is headed with its UCI section name (LuCI
+		// hardcodes that in form.TypedSection); the network ID is the first
+		// field inside, so no separate title hook exists here.
 
 		o = s.option(form.Value, 'id', _('Network ID'));
 		o.rmempty = false;
