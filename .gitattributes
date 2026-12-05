@@ -11,3 +11,7 @@ openwrt/**/SHA256SUMS text eol=lf
 openwrt/**/latest.txt text eol=lf
 openwrt/firmware/**/BUILD_INFO.txt text eol=lf
 openwrt/firmware/**/*.manifest text eol=lf
+
+# LuCI app assets (view JS, menu/ACL JSON, catalogs) are shipped verbatim
+# into the image; keep them LF so catalogs compile identically everywhere.
+openwrt/luci-app-*/** text eol=lf
