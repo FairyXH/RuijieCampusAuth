@@ -50,6 +50,7 @@ struct Runner {
 	pthread_t th;
 	int started;
 	int detached;
+	int joined;
 	int done;
 	pthread_mutex_t mu;
 	pthread_cond_t cv;
@@ -177,9 +178,11 @@ static void runner_join(Runner *r, int64_t deadline_ms)
 	done = r->done;
 	pthread_mutex_unlock(&r->mu);
 	if (done) {
-		if (r->started)
+		if (r->started && !r->joined) {
 			pthread_join(r->th, NULL);
-	} else if (r->started) {
+			r->joined = 1;
+		}
+	} else if (r->started && !r->joined) {
 		pthread_detach(r->th);
 		r->detached = 1;
 	}
@@ -194,8 +197,12 @@ static void runner_free(Runner *r)
 		 * use-after-free during a slow shutdown. */
 		return;
 	}
-	if (r->started && r->done)
+	/* runner_join may already have reaped the thread; joining twice is
+	 * undefined on musl and SEGVs inside the freed thread block. */
+	if (r->started && r->done && !r->joined) {
 		pthread_join(r->th, NULL);
+		r->joined = 1;
+	}
 	sources_free(r->sources, r->n);
 	free(r->direction);
 	pthread_mutex_destroy(&r->mu);
@@ -605,6 +612,13 @@ static void stop_streams(NaEngine *e)
 	if (!e->active_running)
 		return;
 	atomic_store(&e->active_cancel, 1);
+	/* Runners only watch their own cancel flag through ctl; without
+	 * this they never stop, so every yield leaked a detached thread
+	 * that kept streaming against the released config. */
+	for (d = 0; d < 2; d++) {
+		if (e->runners[d])
+			atomic_store(&e->runners[d]->cancel, 1);
+	}
 	deadline = mono_ms() + 3000;
 	for (d = 0; d < 2; d++) {
 		if (!e->runners[d])

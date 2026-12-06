@@ -15,8 +15,12 @@
 #include <pthread.h>
 #include <time.h>
 
+#ifndef NA_VERSION
 #define NA_VERSION "0.5.0-c1"
+#endif
+#ifndef NA_COMMIT
 #define NA_COMMIT "c1"
+#endif
 
 /* 0x4e41 == "NA": every keep-alive packet carries this socket mark. */
 #define NA_MARK 0x4e41
