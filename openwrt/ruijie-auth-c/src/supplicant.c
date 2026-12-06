@@ -900,11 +900,10 @@ static int md5_handle_frame(md5_state *ms, const uint8_t *frame, size_t len)
         return 0;
     snprintf(from, sizeof from, "%02x:%02x:%02x:%02x:%02x:%02x", frame[6],
              frame[7], frame[8], frame[9], frame[10], frame[11]);
-    if (str_eq(from, s->setup.source))
-        return 0;
-    if (s->setup.locked[0] && !str_eq(from, s->setup.locked))
-        return 0;
-    if (!try_parse_eap(frame, len, &code, &identifier, &eap, &eap_len))
+    /* try_parse_eap returns 0 on success (Go's TryParseEAP returns ok=true);
+     * the inverted Go-style !ok check here silently dropped every inbound
+     * frame, which is why MD5 never saw the server's Request/Identity. */
+    if (try_parse_eap(frame, len, &code, &identifier, &eap, &eap_len) != 0)
         return 0;
     ms->connected = 1;
     snprintf(ms->server, sizeof ms->server, "%s", from);
@@ -1504,8 +1503,8 @@ static int tunnel_next_eap(tunnel_state *ts, double deadline, uint8_t **packet,
                 continue;
             if (s->setup.locked[0] && !str_eq(from, s->setup.locked))
                 continue;
-            if (!try_parse_eap(outcome.frame, outcome.frame_len, &code,
-                               &identifier, &eap, &eap_len))
+            if (try_parse_eap(outcome.frame, outcome.frame_len, &code,
+                              &identifier, &eap, &eap_len) != 0)
                 continue;
             if (!ts->server[0])
                 snprintf(ts->server, sizeof ts->server, "%s", from);
