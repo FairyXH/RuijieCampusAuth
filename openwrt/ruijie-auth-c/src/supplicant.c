@@ -865,12 +865,16 @@ static int md5_restart(md5_state *ms, const char *message)
     timer_cancel(&ms->reauth);
     handled_reset(&ms->handled);
     md5_clear_props(ms);
-    if (send_control(s, 2, STANDARD_GROUP, err, sizeof err) != 0) {
-        ms->stop_kind = SUPP_TRANSPORT;
-        snprintf(ms->stop_err, sizeof ms->stop_err, "%s", err);
-        return -1;
+    /* Go skips the logoff here when logoff_first=0 (NoLogoffFirst);
+     * sending it unconditionally deauthorizes the port on every retry. */
+    if (!s->opt.no_logoff_first) {
+        if (send_control(s, 2, STANDARD_GROUP, err, sizeof err) != 0) {
+            ms->stop_kind = SUPP_TRANSPORT;
+            snprintf(ms->stop_err, sizeof ms->stop_err, "%s", err);
+            return -1;
+        }
+        sleep_ms(100);
     }
-    sleep_ms(100);
     if (send_control(s, 1, start_destination(s), err, sizeof err) != 0) {
         ms->stop_kind = SUPP_TRANSPORT;
         snprintf(ms->stop_err, sizeof ms->stop_err, "%s", err);

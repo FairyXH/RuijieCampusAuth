@@ -58,10 +58,11 @@ echo "== builder:  $IB"
 echo "== mirror:   $MIRROR"
 
 # Authenticator (C port) ipk for this architecture.
-AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c1}
+AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c2}
 AUTH_IPK="$OUT/ipk-c/ruijie-auth_${AUTH_C_VERSION}_${ARCH}.ipk"
 if [ ! -f "$AUTH_IPK" ]; then
-	VERSION="$AUTH_C_VERSION" PKG_ARCH="$ARCH" \
+	PATH="${TOOLCHAIN_BIN:-$HOME/src/sdk-24.10.8/staging_dir/toolchain-mipsel_24kc_gcc-13.3.0_musl/bin}:$PATH" \
+		VERSION="$AUTH_C_VERSION" PKG_ARCH="$ARCH" \
 		sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
 fi
 [ -f "$AUTH_IPK" ] || { echo "missing $AUTH_IPK" >&2; exit 2; }

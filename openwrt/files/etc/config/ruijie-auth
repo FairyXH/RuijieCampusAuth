@@ -1,7 +1,8 @@
 config auth 'main'
-	# Campus authentication is opt-in per deployment. The LuCI overview page
-	# enables it; nothing starts until an account and a school profile exist.
-	option enabled '0'
+	# Enabled by default: the daemon runs as soon as it is installed and
+	# stays idle (没有可用账号) until an account exists. A deployment that
+	# does not use campus auth sets enabled=0 or removes the account.
+	option enabled '1'
 	option device 'auto'
 	option auth_mode 'EAPMD5'
 	option timeout '20'

@@ -26,7 +26,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CROOT="$ROOT/ruijie-auth-c"
 OUT=${OUT_DIR:-"$ROOT/build"}
-VERSION=${VERSION:-0.15.0-c1}
+VERSION=${VERSION:-0.15.0-c2}
 ARCH=${PKG_ARCH:-mipsel_24kc}
 MIPS_CC=${MIPS_CC:-mipsel-openwrt-linux-musl-gcc}
 if [ -z "${MIPS_STRIP:-}" ]; then
