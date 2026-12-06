@@ -59,7 +59,8 @@ MIHOMO_GZ=${MIHOMO_GZ:-"$OUT/openclash/mihomo-linux-mipsle-softfloat-v${MIHOMO_V
 NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c1}
 NETALIVE_IPK=${NETALIVE_IPK:-"$OUT/ipk/netalive_${NETALIVE_C_VERSION}_mipsel_24kc.ipk"}
 if [ ! -f "$NETALIVE_IPK" ]; then
-	PKG_ARCH=mipsel_24kc sh "$ROOT/scripts/build-ipk-netalive-c.sh"
+	VERSION="$NETALIVE_C_VERSION" PKG_ARCH=mipsel_24kc \
+		sh "$ROOT/scripts/build-ipk-netalive-c.sh"
 fi
 [ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
 
@@ -146,7 +147,8 @@ extract_ipk() {
 AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c1}
 APP_IPK="$OUT/ipk-c/ruijie-auth_${AUTH_C_VERSION}_mipsel_24kc.ipk"
 if [ ! -f "$APP_IPK" ]; then
-	PKG_ARCH=mipsel_24kc sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
+	VERSION="$AUTH_C_VERSION" PKG_ARCH=mipsel_24kc \
+		sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
 fi
 [ -f "$APP_IPK" ] || { echo "missing $APP_IPK" >&2; exit 2; }
 

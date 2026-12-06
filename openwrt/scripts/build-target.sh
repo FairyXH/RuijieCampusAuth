@@ -61,7 +61,8 @@ echo "== mirror:   $MIRROR"
 AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c1}
 AUTH_IPK="$OUT/ipk-c/ruijie-auth_${AUTH_C_VERSION}_${ARCH}.ipk"
 if [ ! -f "$AUTH_IPK" ]; then
-	PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
+	VERSION="$AUTH_C_VERSION" PKG_ARCH="$ARCH" \
+		sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
 fi
 [ -f "$AUTH_IPK" ] || { echo "missing $AUTH_IPK" >&2; exit 2; }
 
@@ -69,7 +70,8 @@ fi
 NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c1}
 NETALIVE_IPK="$OUT/ipk/netalive_${NETALIVE_C_VERSION}_${ARCH}.ipk"
 if [ ! -f "$NETALIVE_IPK" ]; then
-	PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk-netalive-c.sh"
+	VERSION="$NETALIVE_C_VERSION" PKG_ARCH="$ARCH" \
+		sh "$ROOT/scripts/build-ipk-netalive-c.sh"
 fi
 [ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
 
