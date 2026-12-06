@@ -26,7 +26,7 @@ netalive，并让 R4A 精简版也能装（Go 版 2.5MB，R4A 放不下）。
    - acct_rx(prerouting, iifname @egress)：ct mark 命中→self_rx，否则 other_rx
    启停时建/删表；每周期用 ubus 解析 egress 设备并同步 set。
 3. **流**：
-   - 上行：chunked POST（或 `method` 覆盖），随机 4MiB 块每 60s 重生成，
+   - 上行：chunked POST（或 `method` 覆盖），随机 1MiB 块每 60s 重生成，
      内容 `application/octet-stream`，UA `netalive-keepalive/1.0`，
      按 keep_up 令牌桶限速；对端返回即结束。
    - 下行：GET，读入丢弃，按 keep_down 限速。

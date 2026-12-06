@@ -367,7 +367,7 @@ D4 已砍，`tc-tiny` 已采纳（与 R3G 一致）。
 | Breed 合并镜像 | 67,371,008 | —（Breed 单刷 sysupgrade） |
 | 解锁 cfg80211 | md5 `8838d292…`（与 0.11.5 相同模块） | 同左 |
 | blockdfschan 剥离 | ✅（镜像内 3 处引用） | ✅ |
-| netalive | ✅ 0.4.5 | ❌（精简档未含） |
+| netalive | ✅ 0.4.5（镜像内；C 版 ipk 0.5.0-c1 可选升级） | ❌ 镜像未含（C 版 ipk 0.5.0-c1 可直装） |
 
 已同步的工具包目录：
 
@@ -666,12 +666,31 @@ R3G 重编后仍需真实校园环境验证。
   GBK（与现有解码一致）；`version` 的运行时元数据不同。
 - 提交：`982ff00`、`70e3051`。
 
-### netalive C（进行中）
+### netalive C 0.5.0-c1（完成并验收）
 
-- 规格：`docs/NETALIVE_C_PORT.md`。要求与 Go 版 1:1：同一 UCI、
-  同一 nft 表/mark/计数器、同一状态机时序、同一 status JSON。
-- 完成后在 R4A 以 `keep_down=50`、`keep_up=10` 做 60–90 秒实测，
-  验证 nft self/other 计数、pacing、status 与 SIGTERM 清理。
+- 12 个 C 源 + 头文件 + Makefile：UCI 解析、nft 表/mark `0x4e41`/四个
+  计数器、2s 采样/6s 窗口/3 次确认、probe（2s 时长 + 6s stall + 并发 4）、
+  退避、时间段、status JSON 全部对齐 Go `internal/**`；nft 规则文本与
+  Go `accounting/nft.go` 逐行一致。
+- 1:1 核对中修正 4 处：probe 线程持有配置深拷贝（对应 Go 的
+  `cfg := e.cfg`）；配置重载与时间段外暂停不再 abort repair（Go 只
+  abortProbe，repair 结果留到回到 active 再消费）；公共 DNS 先查
+  `/etc/hosts`（Go `LookupHost` 的 files-first）；文档块大小 4MiB→1MiB。
+- 主机测试两套全过，新增 clone 独立性、hosts 别名/大小写/IPv6 优先用例。
+- 交叉产物：MIPS32 rel2、musl、strip 后 112,168 B；ipk 62,060 B，
+  sha256 `f757986a8f911962633c49209f3f41d6b052a86a6c08f453011daaffd81b0512`；
+  Depends `libc, luci-base, rpcd, firewall4, nftables-json, libcurl4,
+  ca-bundle, libgcc1`。
+- R4A 实测（生产窗口内，测后完全清理）：下行 keep 50 实测 52.85 Mbps
+  （nft self_rx 105.7MB/16s），上行 keep 10 实测 10.56 Mbps；峰值 RSS
+  2.8/3.8 MB，MemAvailable 最低 24.0 MB；SIGTERM 后 nft 表删除；
+  包/配置/init/LuCI/进程全部还原，无 daemon 触发的 OOM。
+- 已知继承行为：Go 引擎把 bit/s 传进 probe 的 `BytesPerSec`（实际按
+  字节/秒执行，探测约 2×keep×8），C 版严格保留未修正；jsdelivr CSV
+  镜像在 R4A 与构建机均不可达，节点导入管线用本地 CSV 验证。
+- 工具包：R4A/R3G 均已放入 `MiR4A_V1_Openwrt_netalive_0.5.0-c1.ipk` /
+  `MiR3G_V1_Openwrt_netalive_0.5.0-c1.ipk`；镜像暂不内置，ipk 直装。
+- 提交：`dbf9256`、`7944184`、`0f98f14`、`d18c763`。
 
 
 

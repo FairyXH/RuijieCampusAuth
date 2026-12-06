@@ -1386,3 +1386,25 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - 下一步：R3G 完整版按 24.10.8 重编 0.14.0（待真实校园验证）；
   R4A 待授权后验证 ZT 地址与远程访问。
 
+## 23. 2026-12-06 C 插件收尾（ruijie-auth / netalive）
+
+- **ruijie-auth C 0.15.0-c1** 已完成并验收：协议 964/964、单测 193/0，
+  CLI/status/log/profile 输出与 Go 逐字节一致；静态 969,496 B，ipk
+  583,194 B，sha256 `0233f435…`；R4A 直跑验证，服务保持 disabled。
+  详见 `docs/FIRMWARE_INVENTORY.md` E.9。
+- **netalive C 0.5.0-c1** 已完成：12 个 C 源，nft 规则与 Go 逐行一致，
+  UCI/状态机/status JSON 1:1；修正 probe 配置快照、重载/暂停不 abort
+  repair、DNS 先查 `/etc/hosts`；主机两套测试全过。strip 后二进制
+  112,168 B，ipk 62,060 B，sha256
+  `f757986a8f911962633c49209f3f41d6b052a86a6c08f453011daaffd81b0512`，
+  Depends 含 `libcurl4` 与 `libgcc1`。
+- R4A 实测（测后清空）：下行 52.85 Mbps / 上行 10.56 Mbps（keep
+  50/10），峰值 RSS 2.8/3.8 MB，MemAvailable≥24 MB，SIGTERM 后 nft
+  表删除；包/配置/进程/LuCI 全部还原。
+- 工具包已同步：R4A `MiR4A_V1_Openwrt_netalive_0.5.0-c1.ipk`、R3G
+  `MiR3G_V1_Openwrt_netalive_0.5.0-c1.ipk`；镜像仍内置 Go 版，两者
+  均可用 ipk 直装替换。
+- 继承自 Go 的已知行为：probe 的 `BytesPerSec` 实际收到 bit/s，探测
+  速率约 2×keep×8；按要求 1:1 保留，未单方面修正。
+- 提交：`dbf9256`、`7944184`、`0f98f14`、`d18c763`。R3G 刷机仍暂停。
+
