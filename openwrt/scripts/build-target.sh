@@ -57,10 +57,21 @@ echo "== version:  $VERSION"
 echo "== builder:  $IB"
 echo "== mirror:   $MIRROR"
 
-# Authenticator ipk for this architecture.
-VERSION="$VERSION" GOARCH="$GOARCH" PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk.sh"
-AUTH_IPK="$OUT/ipk/ruijie-auth_${VERSION}_${ARCH}.ipk"
+# Authenticator (C port) ipk for this architecture.
+AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c1}
+AUTH_IPK="$OUT/ipk-c/ruijie-auth_${AUTH_C_VERSION}_${ARCH}.ipk"
+if [ ! -f "$AUTH_IPK" ]; then
+	PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
+fi
 [ -f "$AUTH_IPK" ] || { echo "missing $AUTH_IPK" >&2; exit 2; }
+
+# Link keep-alive (C port) ipk. 112KB, so the lite image carries it too.
+NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c1}
+NETALIVE_IPK="$OUT/ipk/netalive_${NETALIVE_C_VERSION}_${ARCH}.ipk"
+if [ ! -f "$NETALIVE_IPK" ]; then
+	PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk-netalive-c.sh"
+fi
+[ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
 
 # UA3F/UA2F from the mirror (arch/package/version).
 UA_IPK=
@@ -110,7 +121,7 @@ PACKAGES=$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$PKG_FILE" | tr '
 [ -n "$UA_IPK" ] && PACKAGES="$PACKAGES $UA_IPK"
 [ -n "$UA2F_LUCI" ] && PACKAGES="$PACKAGES $UA2F_LUCI"
 [ -n "$ZT_LUCI" ] && PACKAGES="$PACKAGES $ZT_LUCI"
-PACKAGES="$PACKAGES $AUTH_IPK${THEME_IPKS} ${EXTRA_PACKAGES:-}"
+PACKAGES="$PACKAGES $AUTH_IPK $NETALIVE_IPK${THEME_IPKS} ${EXTRA_PACKAGES:-}"
 
 # Files overlay: generic + board-specific.
 STAGE="$OUT/stage/$PROFILE"

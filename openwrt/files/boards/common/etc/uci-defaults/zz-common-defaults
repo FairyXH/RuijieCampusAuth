@@ -76,6 +76,17 @@ fi
 # ZeroTier and SAKURA natfrp are deliberately not shipped or special-cased:
 # both depend on one vendor's central service. See docs/FIRMWARE_PLUGIN_POLICY.md.
 
+# Keep plugin data across sysupgrade. /etc/config is already handled by the
+# conffile mechanism; these are the plugins' own data directories.
+for d in /etc/ruijie-auth /etc/netalive; do
+	if [ -d "$d" ]; then
+		mkdir -p /lib/upgrade/keep.d
+		if ! grep -qx "$d/" /lib/upgrade/keep.d/plugin-data 2>/dev/null; then
+			echo "$d/" >>/lib/upgrade/keep.d/plugin-data
+		fi
+	fi
+done
+
 # Services with no external prerequisite. mwan3, sqm, watchcat and
 # https-dns-proxy are started by fw-autodetect once it has a value to use.
 for service in nlbwmon miniupnpd upnpd; do

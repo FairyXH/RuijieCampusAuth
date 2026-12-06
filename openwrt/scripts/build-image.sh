@@ -56,10 +56,10 @@ MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERS
 MIHOMO_GZ=${MIHOMO_GZ:-"$OUT/openclash/mihomo-linux-mipsle-softfloat-v${MIHOMO_VERSION}.gz"}
 
 # Link keepalive daemon (Go). Built from this tree, so the ipk is local.
-NETALIVE_VER=${NETALIVE_VER:-$(cat "$ROOT/ipk/mipsel_24kc/netalive/latest.txt" 2>/dev/null || echo 0.4.5)}
-NETALIVE_IPK=${NETALIVE_IPK:-"$ROOT/ipk/mipsel_24kc/netalive/$NETALIVE_VER/netalive_${NETALIVE_VER}_mipsel_24kc.ipk"}
+NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c1}
+NETALIVE_IPK=${NETALIVE_IPK:-"$OUT/ipk/netalive_${NETALIVE_C_VERSION}_mipsel_24kc.ipk"}
 if [ ! -f "$NETALIVE_IPK" ]; then
-	VERSION="$NETALIVE_VER" sh "$ROOT/scripts/build-ipk-netalive.sh"
+	PKG_ARCH=mipsel_24kc sh "$ROOT/scripts/build-ipk-netalive-c.sh"
 fi
 [ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
 
@@ -127,8 +127,12 @@ extract_ipk() {
 	tar -xzf "$dest.extract/data.tar.gz" -C "$dest"
 }
 
-VERSION="$VERSION" sh "$ROOT/scripts/build-ipk.sh"
-APP_IPK="$OUT/ipk/ruijie-auth_${VERSION}_mipsel_24kc.ipk"
+AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c1}
+APP_IPK="$OUT/ipk-c/ruijie-auth_${AUTH_C_VERSION}_mipsel_24kc.ipk"
+if [ ! -f "$APP_IPK" ]; then
+	PKG_ARCH=mipsel_24kc sh "$ROOT/scripts/build-ipk-ruijie-auth-c.sh"
+fi
+[ -f "$APP_IPK" ] || { echo "missing $APP_IPK" >&2; exit 2; }
 
 # UA3F: installed as a package so opkg can upgrade it later; the binary is
 # also extracted only to validate the package layout.
