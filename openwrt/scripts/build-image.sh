@@ -90,7 +90,7 @@ DEFAULT_PACKAGES="luci-ssl luci-i18n-base-zh-cn \
 	luci-app-commands luci-i18n-commands-zh-cn \
 	usbutils usb-modeswitch pciutils ethtool iw \
 	zerotier \
-	e2fsprogs dosfstools f2fs-tools ntfs-3g btrfs-progs \
+	e2fsprogs dosfstools f2fs-tools ntfs-3g btrfs-progs block-mount \
 	bash curl ca-bundle unzip ip-full httping \
 	ruby ruby-yaml kmod-tun kmod-inet-diag kmod-netlink-diag \
 	$ALL_KMODS"
