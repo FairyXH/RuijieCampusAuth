@@ -1408,3 +1408,29 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
   速率约 2×keep×8；按要求 1:1 保留，未单方面修正。
 - 提交：`dbf9256`、`7944184`、`0f98f14`、`d18c763`。R3G 刷机仍暂停。
 
+## 24. 2026-12-06 R3G 刷入 0.14.0（24.10.8）
+
+- 14:43 通过 FRP 执行 sysupgrade。镜像放在 USB，用 `mount --bind
+  /mnt/usbdata /tmp/imgmnt` 让路径落在 `/tmp/*`，绕过 sysupgrade 把
+  70.9MB 镜像复制进 tmpfs 的 OOM 路径；`setsid` 分离，隧道断开不影响。
+- 14:45 以 24.10.8 r29233 启动。保留成功：`/etc/natfrp/`（FRP 54473
+  自动恢复）、ZeroTier 节点 `ecb7b7fc86` / `10.90.5.142/24`、
+  `/etc/config/*`、`/etc/zerotier/*`、`/etc/rc.local`。
+  overlay 41.0MB，可用 35.5MB。
+- 升级日志尾部的 `ubus call system sysupgrade ... Connection failed`
+  是重启时连接被切断的正常现象，卷已重建、系统已切换。
+- **缺陷 1（已修未刷）**：/mnt 在镜像里是空的，升级后 `/mnt/usbdata`
+  不存在，fstab 挂载静默失败。已加 `zz-fstab-mountpoints`（首启按
+  fstab 段创建 target，commit `f9406ad`），并给 R3G 包集补
+  `block-mount`（`66aa8b8`）——0.14.0 镜像本身没带 block-mount，
+  fstab 配置实际未生效，自定义 hotplug 会挂到 `/mnt/usb-sda1`。
+  现场已手动 `mkdir -p /mnt/usbdata && mount /dev/sda1`，目录在
+  overlay 上，重启后仍存在。
+- **缺陷 2（待处理）**：R3G 重启后 ZT 两端互见但均为 RELAY，ping
+  10.90.5.135/142 不通；R4A 的 `10.0.1.0/24` 路由也消失（rc.local
+  只在开机时执行一次，ZT 接口重建后不会补）。R4A 处于只读巡检窗口，
+  未重启其 ZT/未加路由；16:00 后重启 R4A zerotier 并恢复路由，再
+  验证双向。长期方案：给 zt 接口加 hotplug 路由恢复，或改用 ZeroTier
+  managed route，避免硬编码。
+- 0.14.0 未重新刷入修复；下次构建会带上述两个修复。
+
