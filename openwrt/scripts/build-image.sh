@@ -89,24 +89,15 @@ DEFAULT_PACKAGES="luci-ssl luci-i18n-base-zh-cn \
 	luci-app-wol luci-i18n-wol-zh-cn etherwake \
 	luci-app-commands luci-i18n-commands-zh-cn \
 	usbutils usb-modeswitch pciutils ethtool iw \
-	zerotier \
 	e2fsprogs dosfstools f2fs-tools ntfs-3g btrfs-progs block-mount \
 	bash curl ca-bundle unzip ip-full httping \
 	ruby ruby-yaml kmod-tun kmod-inet-diag kmod-netlink-diag \
 	$ALL_KMODS"
 PACKAGES=${PACKAGES:-$DEFAULT_PACKAGES}
 
-# ZeroTier has no official LuCI app in any 24.10 feed. Images that ship the
-# daemon get our in-tree page (VPN -> ZeroTier); without it the R3G loses the
-# page it carried on 0.12.0.
-case " $PACKAGES " in
-*" zerotier "*)
-	VERSION=1.0.0 sh "$ROOT/scripts/build-ipk-zerotier.sh"
-	ZT_LUCI="$OUT/ipk/luci-app-zerotier_1.0.0_all.ipk"
-	[ -f "$ZT_LUCI" ] || { echo "missing $ZT_LUCI" >&2; exit 2; }
-	PACKAGES="$PACKAGES $ZT_LUCI"
-	;;
-esac
+# ZeroTier is intentionally not embedded: it depends on one vendor's central
+# service. OpenGNB (self-hostable) replaces it as an optional ipk. See
+# docs/FIRMWARE_PLUGIN_POLICY.md.
 
 if [ ! -d "$IB" ]; then
 	IB=$(sh "$ROOT/scripts/fetch-imagebuilder.sh" ramips mt7621 "$ROOT/build/ib") || exit 2

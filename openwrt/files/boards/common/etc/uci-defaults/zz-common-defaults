@@ -73,39 +73,8 @@ if [ -f /etc/config/upnpd ]; then
 	uci -q commit upnpd
 fi
 
-# ZeroTier ships a sample network pointing at the public "Earth" test net.
-# Remove it on a fresh install so enabling the service cannot silently join a
-# public network; a network the user created uses a different section name.
-# The node secret lives in /etc/config/zerotier (a conffile), so identity
-# survives sysupgrade without keeping the tmpfs state directory.
-if [ -f /etc/config/zerotier ]; then
-	if [ "$(uci -q get zerotier.earth.id)" = "8056c2e21c000001" ]; then
-		uci -q delete zerotier.earth
-		uci -q commit zerotier
-	fi
-fi
-
-# A deployment that sets zerotier's config_path=/etc/zerotier keeps its node
-# identity and controller state there; the init script refuses to start when
-# the directory is missing. Keep it only when it exists, so the R4A (which
-# leaves config_path unset) gains no extra rule.
-if [ -d /etc/zerotier ]; then
-	mkdir -p /lib/upgrade/keep.d
-	if ! grep -qx '/etc/zerotier/' /lib/upgrade/keep.d/zerotier-config 2>/dev/null; then
-		echo '/etc/zerotier/' >>/lib/upgrade/keep.d/zerotier-config
-	fi
-	[ -f /etc/zerotier.conf ] &&
-		echo '/etc/zerotier.conf' >>/lib/upgrade/keep.d/zerotier-config
-fi
-
-# The natfrp launcher keeps its token and tunnel state in /etc/natfrp; losing
-# it on upgrade would drop the only remote access path of a field device.
-if [ -d /etc/natfrp ]; then
-	mkdir -p /lib/upgrade/keep.d
-	if ! grep -qx '/etc/natfrp/' /lib/upgrade/keep.d/natfrp-config 2>/dev/null; then
-		echo '/etc/natfrp/' >>/lib/upgrade/keep.d/natfrp-config
-	fi
-fi
+# ZeroTier and SAKURA natfrp are deliberately not shipped or special-cased:
+# both depend on one vendor's central service. See docs/FIRMWARE_PLUGIN_POLICY.md.
 
 # Services with no external prerequisite. mwan3, sqm, watchcat and
 # https-dns-proxy are started by fw-autodetect once it has a value to use.
