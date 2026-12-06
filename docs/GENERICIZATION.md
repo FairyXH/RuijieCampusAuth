@@ -88,7 +88,79 @@ dotnet RuijieCampusAuth.Cli.dll profile import "profiles/<学校>.json" --root "
 5. 更新计划任务/VBS 名称时，保留旧名称作为一次性迁移来源，确认新任务可用后再删除。
 6. 重启 GUI，确认标题、托盘、服务状态与认证均正常。
 
-## 6. 验证
+## 6. 固件通用性红线（2026-12-07）
+
+> 与 `docs/FIRMWARE_PLUGIN_POLICY.md` 并列的第二条红线：前者管“哪些插件
+> 能进固件”，本节管“哪些配置能进固件”。
+
+### 6.1 红线
+
+**通用固件里不得出现任何只对某一台设备、某一个学校、某一条线路成立的
+内容。** 这类内容属于部署定制，只能落在设备运行时，不得写进
+`openwrt/files/**`、`openwrt/scripts/**` 或任何随镜像分发的包。
+
+判定口径：把它装到另一台同型号路由器、换一张 SIM/换一条宽带上，
+它是否立刻变成错误或攻击面。是，则属于部署专用。
+
+### 6.2 禁止进固件的内容
+
+| 类别 | 示例（本项目实际出现过） |
+|---|---|
+| 学校/单位标识 | 学校代码、服务名、静态 ID、`profile_name`、校名 |
+| 账号与凭据 | 学号、密码、token、证书、ZeroTier 节点密钥 |
+| 网络身份 | 特定 SSID、BSSID、MAC、固定 IP/网段/网关 |
+| 个人服务端点 | 个人化 DoH 地址、个人 FRP/natfrp 隧道、私人域名 |
+| 单机脚本 | 针对某台上行/某块网卡的守护脚本（如 STA 保活轮询） |
+| 单机调参 | 针对某条线路的限速值、某个时段的静默窗口 |
+
+允许进固件的是**机制**而不是**取值**：探测脚本、profile 导入流程、
+LuCI 页面、空默认值。取值由首启探测或用户在设备上填写。
+
+### 6.3 两条落地规则
+
+1. **设备专用改动只改设备**。要长期保留时写进设备的
+   `/etc/*.sh`、`/etc/config/*`，并用 `/lib/upgrade/keep.d/` 或
+   `sysupgrade.conf` 保住；**不要顺手改仓库源码**——那会随下一次
+   构建扩散到所有设备。
+2. **镜像默认值必须是“中性空值”**。认证器 `enabled` 可以默认开
+   （空账号池时待机不发包），但设备、学校、账号、上游 DNS 必须为空
+   或 `auto`。
+
+### 6.4 审计方法
+
+构建前对固件树做一次静态检查，命中即阻断：
+
+```sh
+# 学校/单位标识
+grep -rniE "HXXY|华厦|school_code|profile_name|S12016004" openwrt/files openwrt/scripts
+# 硬编码网络身份（排除 0.0.0.0/255/127）
+grep -rnE "\b(10|172|192)\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\b" openwrt/files
+grep -rnE "([0-9a-f]{2}:){5}[0-9a-f]{2}" openwrt/files
+# 个人端点 / 被禁插件
+grep -rniE "resolver_url|frp-ice|natfrp|zerotier" openwrt/files openwrt/scripts
+```
+
+构建后再核一次 rootfs 与 manifest（缓存 ipk 会掩盖源码改动）：
+
+```sh
+grep -c wwan-watchdog <manifest>          # 应为 0
+ls <root-ramips>/etc/wwan-watchdog.sh     # 应不存在
+```
+
+**缓存陷阱**：镜像构建会复用 `build/ipk-c/*.ipk`。改动过 ipk 内容后
+必须先删除缓存 ipk 再编，否则旧包会被烘进 rootfs（本项目曾因此把已
+移除的 watchdog 带进一版镜像）。
+
+### 6.5 已清理项（2026-12-07，commit `03eee2a`）
+
+| 移除项 | 归属 |
+|---|---|
+| `wwan-watchdog`（脚本 + init + config） | 设备专用：STA 上行保活，改由该设备本地维护 |
+| `https-dns-proxy` 的 `resolver_url` | 个人化 DoH 端点 |
+| `zzz-zt-zone` | 被禁插件的 glue；`build-target.sh` 现直接拒绝 `zerotier` |
+| 认证器学校字段 | 默认配置只留 `auth_mode`/`device=auto`，学校走 profile |
+
+## 7. 验证
 
 ```bash
 dotnet build RuijieCampusAuth.slnx -c Release
