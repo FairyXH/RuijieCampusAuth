@@ -161,6 +161,9 @@ for p in \
 	etc/sysctl.d/90-ruijie.conf \
 	etc/sysctl.d/91-nlbwmon.conf \
 	usr/sbin/fw-autodetect \
+	usr/sbin/custom-packages-restore \
+	etc/uci-defaults/99-custom-packages \
+	lib/upgrade/keep.d/custom-packages \
 	etc/uci-defaults/99-luci-cache-bust; do
 	mkdir -p "$STAGE/$(dirname "$p")"
 	cp -a "$ROOT/files/$p" "$STAGE/$p"
