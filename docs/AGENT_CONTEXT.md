@@ -1612,3 +1612,33 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
 两者 manifest 中 `wwan-watchdog` 计数为 0，内置 C 认证 0.15.0-c2
 与保活 0.5.0-c2。已交付工具包并通过 `sha256sum -c`。
 
+
+## 32. 2026-12-07 发布前一致性复核与 0.15.5 / 0.13.11
+
+发布前把两份镜像的 rootfs 与 `docs/FIRMWARE_INVENTORY.md` 逐项比对，
+发现三类偏差：
+
+- **无线解锁并未真正内置**。6.6.73 时代是用 `EXTRA_FILES` 覆盖
+  `cfg80211.ko`；迁到 24.10.8 / 6.6.144 后只重打了独立 ipk，
+  0.14.0–0.15.4 / 0.13.x 镜像里一直是官方模块
+  （393,300 B，`fe653c20…`），文档却写"内置"。
+- R4A 精简层没有 `luci-app-commands`，清单 E6 误标 ✓。
+- `luci-app-ruijie-auth` / `luci-app-netalive` 及其 zh-cn 打包在
+  守护进程 ipk 内，manifest 不单列，审计脚本会误报缺失。
+
+**修复**：解锁模块（391,956 B，md5 `05a8b5e9…`，vermagic
+`6.6.144 SMP mod_unload MIPS32_R2 32BIT`，无 `__versions`）纳入
+`openwrt/kmods/6.6.144/cfg80211.ko`；`build-image.sh` 与
+`build-target.sh` 在 FILES 阶段叠加，`UNLOCK_CFG80211=0` 可关闭。
+重编并解包验证：两份 rootfs 的 ko 均为 `05a8b5e9…`。
+
+| 镜像 | 大小 | SHA256 |
+|---|---|---|
+| R3G `0.15.5` | 55,420,026 | `a900d63412fe5f8150775ace2243230d1bc0a8aa3e672aaee148bf5d46afbe0f` |
+| R4A `0.13.11` | 10,355,810 | `b6865628e1b04a94e6f3a07a28112692d83fb84d10edf864f82dce8faebf164e` |
+
+顺带修正 `build-target.sh` 的 `OWRT_VERSION` 默认值（24.10.0→24.10.8），
+否则 manifest 取不到、BUILD_INFO 基线标错。`BUILD_INFO` 新增
+"解锁模块"行。两份工具包顶层已切到 0.15.5 / 0.13.11，旧版移入
+`Backup/firmware-0.15.4/`、`Backup/firmware-0.13.9/`；checksums
+覆盖产物与归档（52 / 45 项，`sha256sum -c` 全过）。

@@ -23,7 +23,7 @@ PROFILE_ENV=${1:?usage: build-target.sh <profile.env>}
 TIER=${TIER:-lite}
 UA=${UA:-ua2f}
 VERSION=${VERSION:-0.11.5}
-OWRT_VERSION=${OWRT_VERSION:-24.10.0}
+OWRT_VERSION=${OWRT_VERSION:-24.10.8}
 JOBS=${JOBS:-$(nproc 2>/dev/null || echo 4)}
 OUT=${OUT_DIR:-"$ROOT/build"}
 
@@ -177,6 +177,16 @@ fi
 if [ -n "${EXTRA_FILES:-}" ]; then
 	cp -a "$EXTRA_FILES/." "$STAGE/"
 fi
+# Wireless regulatory unlock (openwrt/kmods/README.md).  Both images replace
+# the stock cfg80211.ko inside kmod-cfg80211; the opkg version is unchanged.
+# UNLOCK_CFG80211=0 builds the stock regulatory behaviour.
+UNLOCK_CFG80211=${UNLOCK_CFG80211:-1}
+KVER=${KVER:-6.6.144}
+if [ "$UNLOCK_CFG80211" = 1 ] && [ -f "$ROOT/kmods/$KVER/cfg80211.ko" ]; then
+	mkdir -p "$STAGE/lib/modules/$KVER"
+	cp -a "$ROOT/kmods/$KVER/cfg80211.ko" "$STAGE/lib/modules/$KVER/cfg80211.ko"
+	echo "== cfg80211: staged wireless unlock module ($KVER)"
+fi
 
 # Overlay files copied by hand lose their mode; the detector and the hotplug
 # handler must stay executable.
@@ -233,6 +243,11 @@ fi
 	echo "层: $TIER"
 	echo "UA: $UA"
 	echo "包数: $PKG_COUNT"
+	if [ -f "$STAGE/lib/modules/$KVER/cfg80211.ko" ]; then
+		echo "解锁模块: $(md5sum "$STAGE/lib/modules/$KVER/cfg80211.ko" | cut -d' ' -f1) ($KVER)"
+	else
+		echo "解锁模块: 无（官方 cfg80211）"
+	fi
 	echo
 	echo "镜像:"
 	ls -l "$DEST"/*.bin 2>/dev/null || true
