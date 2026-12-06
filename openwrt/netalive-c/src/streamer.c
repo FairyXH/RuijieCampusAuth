@@ -823,6 +823,14 @@ char *dns_resolve_public(const char *host, char *err, size_t err_size)
 	    inet_pton(AF_INET6, host, &a6) == 1)
 		return xstrdup(host);
 
+	/* Go's LookupHost (files,dns) consults /etc/hosts first. */
+	{
+		char *from_hosts = hosts_lookup_file("/etc/hosts", host);
+
+		if (from_hosts)
+			return from_hosts;
+	}
+
 	for (i = 0; i < sizeof(servers) / sizeof(servers[0]); i++) {
 		if (dns_query(servers[i], host, 1, ip, sizeof(ip)) == 0)
 			return xstrdup(ip);

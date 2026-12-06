@@ -423,14 +423,19 @@ static int in_window(int start, int end)
 
 typedef struct {
 	NaEngine *engine;
+	/* Private value snapshot, mirroring Go's `cfg := e.cfg` copy. */
+	NaConfig cfg;
 	int mask;
+	int dir;
 	int repair;
 } ProbeArg;
 
-static void probe_task_run(NaEngine *e, int mask, Outcome *out)
+static void probe_task_run(NaEngine *e, const NaConfig *cfg, int mask,
+			   atomic_int *cancel, Outcome *out)
 {
 	int d;
 
+	(void)e;
 	memset(out, 0, sizeof(*out));
 	for (d = 0; d < 2; d++) {
 		const NaSource **ptrs;
@@ -446,17 +451,16 @@ static void probe_task_run(NaEngine *e, int mask, Outcome *out)
 
 		if (!(mask & (1 << d)))
 			continue;
-		count = config_enabled_sources(&e->cfg, kDirName[d], NULL, 0);
+		count = config_enabled_sources(cfg, kDirName[d], NULL, 0);
 		if (count == 0)
 			continue;
 		ptrs = xcalloc((size_t)count, sizeof(*ptrs));
-		count = config_enabled_sources(&e->cfg, kDirName[d], ptrs,
-					       count);
+		count = config_enabled_sources(cfg, kDirName[d], ptrs, count);
 		if (count == 0) {
 			free(ptrs);
 			continue;
 		}
-		keep_bps = config_keep_mbps(&e->cfg, kDirName[d]) * 1e6;
+		keep_bps = config_keep_mbps(cfg, kDirName[d]) * 1e6;
 		probe_bps = keep_bps * 2;
 		if (probe_bps > 10e6)
 			probe_bps = 10e6;
@@ -465,13 +469,12 @@ static void probe_task_run(NaEngine *e, int mask, Outcome *out)
 		opts.stall_ms = 6000;
 		opts.concurrency = 4;
 		memset(&ctl, 0, sizeof(ctl));
-		ctl.cancel = &e->probe_cancel;
+		ctl.cancel = cancel;
 
 		results = probe_all(kDirName[d], ptrs, count, &opts, &ctl,
 				    &result_n);
 		usable_n = probe_usable(results, result_n,
-					e->cfg.probe_min_mbps * 1e6,
-					&usable);
+					cfg->probe_min_mbps * 1e6, &usable);
 		out->items[d] = usable;
 		out->n[d] = usable_n;
 		probe_results_free(results, result_n);
@@ -486,20 +489,22 @@ static void *probe_thread_main(void *arg)
 	Outcome out;
 
 	if (pa->repair) {
-		probe_task_run(e, 1 << e->repair_dir, &out);
+		probe_task_run(e, &pa->cfg, 1 << pa->dir,
+			       &e->repair_cancel, &out);
 		pthread_mutex_lock(&e->repair_mu);
 		outcome_clear(&e->repair_out);
 		e->repair_out = out;
 		e->repair_done = 1;
 		pthread_mutex_unlock(&e->repair_mu);
 	} else {
-		probe_task_run(e, pa->mask, &out);
+		probe_task_run(e, &pa->cfg, pa->mask, &e->probe_cancel, &out);
 		pthread_mutex_lock(&e->probe_mu);
 		outcome_clear(&e->probe_out);
 		e->probe_out = out;
 		e->probe_done = 1;
 		pthread_mutex_unlock(&e->probe_mu);
 	}
+	config_free(&pa->cfg);
 	free(pa);
 	return NULL;
 }
@@ -521,8 +526,11 @@ static void start_probe(NaEngine *e)
 	pthread_mutex_unlock(&e->probe_mu);
 	pa->engine = e;
 	pa->mask = mask;
+	pa->dir = 0;
 	pa->repair = 0;
+	config_clone_into(&e->cfg, &pa->cfg);
 	if (pthread_create(&e->probe_th, NULL, probe_thread_main, pa) != 0) {
+		config_free(&pa->cfg);
 		free(pa);
 		enter_state(e, ST_BACKOFF, "全部测速源不可用，等待重试");
 		return;
@@ -558,8 +566,13 @@ static void start_repair(NaEngine *e, int dir)
 	e->repair_dir = dir;
 	pa->engine = e;
 	pa->mask = 1 << dir;
+	pa->dir = dir;
 	pa->repair = 1;
+	/* Go's startRepair passes a value copy of the config, so a reload
+	 * that lands mid-probe does not change this probe's sources. */
+	config_clone_into(&e->cfg, &pa->cfg);
 	if (pthread_create(&e->repair_th, NULL, probe_thread_main, pa) != 0) {
+		config_free(&pa->cfg);
 		free(pa);
 		return;
 	}
@@ -809,10 +822,11 @@ static void reload_config(NaEngine *e)
 		config_free(&fresh);
 		return;
 	}
-	/* Stop everything that reads the live config before swapping it. */
+	/* Stop everything that reads the live config before swapping it.
+	 * The repair probe owns a private snapshot (Go's value copy), so it
+	 * is deliberately left running across a reload. */
 	stop_streams(e);
 	abort_probe(e);
-	abort_repair(e);
 	config_free(&e->cfg);
 	e->cfg = fresh;
 	e->flow_offloading = detect_flow_offloading();
@@ -909,7 +923,6 @@ static void step_engine(NaEngine *e)
 
 			stop_streams(e);
 			abort_probe(e);
-			abort_repair(e);
 			config_window_text(&e->cfg, text, sizeof(text));
 			snprintf(msg, sizeof(msg), "时间段外（%s），暂停",
 				 text);

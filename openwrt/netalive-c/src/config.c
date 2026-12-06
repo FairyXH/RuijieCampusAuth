@@ -81,6 +81,54 @@ void config_free(NaConfig *cfg)
 	memset(cfg, 0, sizeof(*cfg));
 }
 
+static void source_clone_into(const NaSource *src, NaSource *dst)
+{
+	dst->section = xstrdup(src->section ? src->section : "");
+	dst->name = xstrdup(src->name ? src->name : "");
+	dst->url = xstrdup(src->url ? src->url : "");
+	dst->method = xstrdup(src->method ? src->method : "");
+	dst->enabled = src->enabled;
+}
+
+void config_clone_into(const NaConfig *src, NaConfig *dst)
+{
+	int i;
+
+	memset(dst, 0, sizeof(*dst));
+	dst->enabled = src->enabled;
+	dst->idle_mbps = src->idle_mbps;
+	dst->keep_down_mbps = src->keep_down_mbps;
+	dst->keep_up_mbps = src->keep_up_mbps;
+	dst->enable_down = src->enable_down;
+	dst->enable_up = src->enable_up;
+	dst->window_enabled = src->window_enabled;
+	dst->window_start = src->window_start;
+	dst->window_end = src->window_end;
+	dst->backoff_base = src->backoff_base;
+	dst->backoff_max = src->backoff_max;
+	dst->probe_min_mbps = src->probe_min_mbps;
+
+	dst->egress = xcalloc((size_t)(src->egress_n ? src->egress_n : 1),
+			      sizeof(char *));
+	for (i = 0; i < src->egress_n; i++)
+		dst->egress[i] = xstrdup(src->egress[i]);
+	dst->egress_n = src->egress_n;
+
+	dst->down.items = xcalloc((size_t)(src->down.n ? src->down.n : 1),
+				  sizeof(NaSource));
+	dst->down.cap = src->down.n;
+	for (i = 0; i < src->down.n; i++)
+		source_clone_into(&src->down.items[i], &dst->down.items[i]);
+	dst->down.n = src->down.n;
+
+	dst->up.items = xcalloc((size_t)(src->up.n ? src->up.n : 1),
+				sizeof(NaSource));
+	dst->up.cap = src->up.n;
+	for (i = 0; i < src->up.n; i++)
+		source_clone_into(&src->up.items[i], &dst->up.items[i]);
+	dst->up.n = src->up.n;
+}
+
 /* ------------------------------------------------------------------ */
 /* UCI line parser (mirrors internal/config/config.go)                 */
 /* ------------------------------------------------------------------ */

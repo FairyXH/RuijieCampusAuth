@@ -158,6 +158,8 @@ typedef struct {
 
 void config_default(NaConfig *cfg);
 void config_free(NaConfig *cfg);
+/* Deep copy, matching the Go probe goroutine's config value snapshot. */
+void config_clone_into(const NaConfig *src, NaConfig *dst);
 int config_parse(const char *data, NaConfig *cfg);
 int config_load(const char *path, NaConfig *cfg, char *err, size_t err_size);
 int64_t config_mtime(const char *path, int *ok);
@@ -360,6 +362,9 @@ NaStreamResult stream_run(const NaStreamOpts *opts, NaCtl *ctl,
 int fetch_url(NaCtl *ctl, const char *url, int64_t max_bytes, StrBuf *out,
 	      char *err, size_t err_size);
 char *dns_resolve_public(const char *host, char *err, size_t err_size);
+/* /etc/hosts-style lookup (files-first precedence as in Go's LookupHost).
+ * Returns a malloc'd canonical IP, or NULL when the host is absent. */
+char *hosts_lookup_file(const char *path, const char *host);
 char *url_rewrite(const char *node_url, const char *host, const char *ip,
 		  char *err, size_t err_size);
 

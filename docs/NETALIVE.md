@@ -45,7 +45,7 @@ watch ──(连续3次采样<空闲下限,共6s)──► probe ──(逐源3s
 | | 上行 | 下行 |
 |---|---|---|
 | 形式 | POST（chunked，application/octet-stream）随机数据流 | GET，读入即丢 |
-| 内容 | 4 MiB 随机块（60s 重生成）循环 | 远端任意数据 |
+| 内容 | 1 MiB 随机块（60s 重生成）循环 | 远端任意数据 |
 | 限速 | 令牌桶写入 pacing，≤ keep_up | 读取 pacing + TCP 背压，≤ keep_down |
 | 闪存 | 零写入（全内存） | 零写入（io.Discard） |
 

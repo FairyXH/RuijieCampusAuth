@@ -1,9 +1,11 @@
 #define _GNU_SOURCE
 #include "netalive.h"
 
+#include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -963,4 +965,71 @@ void json_add_double(StrBuf *b, double v)
 		sb_add(b, "0");
 	else
 		sb_add(b, buf);
+}
+
+/* ------------------------------------------------------------------ */
+/* /etc/hosts lookup (Go LookupHost files-first precedence)            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Scans a hosts file for `host` and returns the first IPv4 address in
+ * file order, or else the first address of any family. Go's LookupHost
+ * returns every matching address and nodes.go picks the first IPv4, so
+ * the effective result is the same.
+ */
+char *hosts_lookup_file(const char *path, const char *host)
+{
+	FILE *f;
+	char line[1024];
+	char *first_any = NULL;
+	char *first_v4 = NULL;
+
+	if (!path || !host || !*host)
+		return NULL;
+	f = fopen(path, "r");
+	if (!f)
+		return NULL;
+	while (fgets(line, sizeof(line), f)) {
+		char *hash = strchr(line, '#');
+		char *save = NULL;
+		char *tok;
+		unsigned char addr[16];
+		int family;
+		int matched = 0;
+		char canon[INET6_ADDRSTRLEN];
+
+		if (hash)
+			*hash = '\0';
+		tok = strtok_r(line, " \t\r\n", &save);
+		if (!tok)
+			continue;
+		if (inet_pton(AF_INET, tok, addr) == 1)
+			family = AF_INET;
+		else if (inet_pton(AF_INET6, tok, addr) == 1)
+			family = AF_INET6;
+		else
+			continue;
+		while ((tok = strtok_r(NULL, " \t\r\n", &save))) {
+			if (str_eq_ci(tok, host)) {
+				matched = 1;
+				break;
+			}
+		}
+		if (!matched)
+			continue;
+		if (!inet_ntop(family, addr, canon, sizeof(canon)))
+			continue;
+		if (!first_any)
+			first_any = xstrdup(canon);
+		if (family == AF_INET && !first_v4) {
+			first_v4 = xstrdup(canon);
+			break;
+		}
+	}
+	fclose(f);
+	if (first_v4) {
+		free(first_any);
+		return first_v4;
+	}
+	return first_any;
 }

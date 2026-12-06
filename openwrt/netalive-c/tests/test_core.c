@@ -416,12 +416,81 @@ static void test_status_roundtrip(void)
 	unlink(path);
 }
 
+static void test_config_clone_deep(void)
+{
+	NaConfig cfg;
+	NaConfig clone;
+
+	memset(&cfg, 0, sizeof(cfg));
+	config_parse(kSample, &cfg);
+	memset(&clone, 0, sizeof(clone));
+	config_clone_into(&cfg, &clone);
+	CHECK(clone.down.n == 2 && clone.egress_n == 2, "clone sizes");
+	free(clone.egress[0]);
+	clone.egress[0] = xstrdup("changed");
+	free(clone.down.items[0].name);
+	clone.down.items[0].name = xstrdup("changed");
+	config_free(&cfg);
+	CHECK(!strcmp(clone.egress[0], "changed") &&
+		      !strcmp(clone.down.items[0].name, "changed"),
+	      "clone independence");
+	config_free(&clone);
+}
+
+static void test_hosts_lookup(void)
+{
+	const char *path = "/tmp/netalive-hosts-test";
+	FILE *f;
+	char *got;
+
+	f = fopen(path, "w");
+	CHECK(f != NULL, "hosts temp file");
+	if (!f)
+		return;
+	fputs("# comment\n"
+	      "127.0.0.1 localhost\n"
+	      "192.0.2.9 Test.Example alias\n"
+	      "2001:db8::1 v6only\n"
+	      "2001:db8::2 dual\n"
+	      "192.0.2.7 dual\n"
+	      "not-an-ip ignored\n",
+	      f);
+	fclose(f);
+
+	got = hosts_lookup_file(path, "localhost");
+	CHECK(got && !strcmp(got, "127.0.0.1"), "localhost = %s",
+	      got ? got : "(null)");
+	free(got);
+	got = hosts_lookup_file(path, "test.example");
+	CHECK(got && !strcmp(got, "192.0.2.9"), "case-insensitive = %s",
+	      got ? got : "(null)");
+	free(got);
+	got = hosts_lookup_file(path, "alias");
+	CHECK(got && !strcmp(got, "192.0.2.9"), "alias = %s",
+	      got ? got : "(null)");
+	free(got);
+	got = hosts_lookup_file(path, "v6only");
+	CHECK(got && !strcmp(got, "2001:db8::1"), "v6only = %s",
+	      got ? got : "(null)");
+	free(got);
+	got = hosts_lookup_file(path, "dual");
+	CHECK(got && !strcmp(got, "192.0.2.7"),
+	      "IPv4 preferred over earlier IPv6 = %s", got ? got : "(null)");
+	free(got);
+	got = hosts_lookup_file(path, "missing.invalid");
+	CHECK(got == NULL, "missing host should be NULL");
+	free(got);
+	unlink(path);
+}
+
 int main(void)
 {
 	test_parse_global();
 	test_parse_inline_list();
 	test_defaults();
 	test_parse_window();
+	test_config_clone_deep();
+	test_hosts_lookup();
 	test_complement_window();
 	test_format_clock();
 	test_window_rates();
