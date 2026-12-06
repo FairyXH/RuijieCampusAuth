@@ -131,6 +131,7 @@ for p in \
 	etc/hotplug.d/iface/05-autodetect \
 	etc/hotplug.d/net/90-ruijie-usbwan \
 	etc/sysctl.d/90-ruijie.conf \
+	etc/sysctl.d/91-nlbwmon.conf \
 	usr/sbin/fw-autodetect \
 	etc/uci-defaults/99-luci-cache-bust; do
 	mkdir -p "$STAGE/$(dirname "$p")"
