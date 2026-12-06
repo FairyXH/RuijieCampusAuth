@@ -1453,3 +1453,26 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - 待刷入：91-nlbwmon.conf、zzz-zt-zone、zz-fstab-mountpoints、
   block-mount（R3G），以及移除 ZeroTier / natfrp 的包清单。
 
+## 26. 2026-12-06 R4A 刷入 0.13.4 与 VPN 现状
+
+- 16:48 刷入 0.13.4（12,059,746 B，sha256
+  `65da9b5c…`），保留配置；91-nlbwmon.conf 已在，manifest 无 ZeroTier。
+  overlay 3.0MB，装完 ZeroTier/OpenGNB/OpenVPN 后约 1.0MB 可用。
+- ZeroTier 按用户要求保留：重装 `zerotier` + `luci-app-zerotier`，
+  节点 `162dcb1541` / `10.90.5.135/24` 身份不变，网络 OK；但其公网
+  中继仍不可用（0–5% 成功率）。
+- OpenGNB 1.6.9 已打成 ipk（164KB，LuCI 在 **VPN → OpenGNB**，中文），
+  R4A 节点 1001/10.1.0.1，R3G 节点 1002/10.1.0.2。公共 index 节点
+  只有 ICMP 可达、UDP 9001 无响应，P2P 未能建立；需要自建 index/
+  forward 节点或可用的公共 index。
+- WireGuard 两端已配置并由 `wg-p2p` init 持久化：R4A 枢纽
+  `10.90.7.1/24:51820`，R3G `10.90.7.2/24` endpoint
+  `183.253.0.237:51820`。R4A 有公网 IPv4，但上游 192.168.1.1 没有
+  UDP 51820 映射，握手 0 字节返回；需要用户在上游路由器加一条
+  UDP 51820 → 192.168.1.2 的转发。公网 IP 会变，长期需 DDNS。
+- 为保证当前可用，R4A 已恢复 OpenVPN-over-FRP 临时通道（tun0
+  10.90.6.2，经 R3G 的 OpenVPN 服务端），双向 10.0.1.1 / 10.0.0.1
+  各 4/4、约 50ms、HTTP 200。FRP 仅临时。
+- R3G 0.15.0（无 ZeroTier/natfrp、含 block-mount/fstab 修复）构建
+  仍受 VM 到镜像源下载不稳影响，待重试。
+
