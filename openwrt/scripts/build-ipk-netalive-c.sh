@@ -47,7 +47,7 @@ fi
 
 make -C "$CORE" BUILD_DIR="$CBUILD" CC="$CC" \
 	STAGING_DIR="$STAGING" \
-	CFLAGS="-O2 -std=gnu11 -Wall -Wextra -I$STAGING/usr/include" \
+	CFLAGS="-O2 -std=gnu11 -Wall -Wextra -DNA_VERSION=\"\\\"$VERSION\\\"\" -DNA_COMMIT=\"\\\"$VERSION\\\"\" -I$STAGING/usr/include" \
 	LDFLAGS="-L$STAGING/usr/lib" \
 	CURL_LIBS="-lcurl"
 
