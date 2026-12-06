@@ -1494,3 +1494,25 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - R4A 0.13.5：10,355,810 B，sha256 `f6ac1549…`，内置 C 认证/保活 +
   OpenVPN/OpenGNB/N2N，未刷入；工具包已更新。
 
+## 28. 2026-12-06 C 认证器致命缺陷定位与修复（0.15.0-c2）
+
+- 症状：R3G 上 C 版永远"未找到认证服务器"，Go 版同配置秒过。
+- 取证：用 transport.c 编了 60 行 sniffer 放到 R3G——交换机每 3s 发
+  Request/Identity + MD5 Challenge 到本机 MAC，socket 层收到，但
+  daemon 全部丢弃。加 DBG 后确认 drop parse len=60。
+- 根因：`try_parse_eap` 返回 0=成功/-1=失败，而两个调用点沿用了 Go
+  的 `if (!ok)` 语义写成 `if (!try_parse_eap(...))`，把解析成功的帧
+  当失败丢弃。vectorcheck 用 rc==0 判断所以向量测试 964/964 全过，
+  没暴露这个反转。
+- 修复（commit `511cfef`）：两处调用改为 `!= 0`；同批提交
+  `74e1c29`（md5_restart 尊重 logoff_first=0，避免重试时把端口注销；
+  默认配置 enabled=1，空账号池时 daemon 报"没有可用账号"不发包）。
+- 0.15.0-c2 ipk（583,064 B，sha256
+  `7e495ce56affa451176be4e201fb652cb09911627c7ddf692d002eec0df58491`）
+  已在 R3G 实测：EAP-MD5 认证成功"欢迎使用厦门华厦学院网络"，外网
+  HTTP 200，FRP 自动恢复；两个工具包均已收录。
+- 经验：Go→C 移植中 `ok` 布尔 ↔ `0/errno` 约定的反转是高危模式，
+  后续移植要用"返回值即布尔"或统一 `!= 0` 风格并补调用点级测试。
+- 0.15.1（R3G）/0.13.6（R4A）镜像在 VM 用 c2 重编中；已刷的 0.15.0
+  内嵌 c1（有 bug），但设备已用 c2 ipk 覆盖，重刷可选。
+
