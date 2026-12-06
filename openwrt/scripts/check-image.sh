@@ -123,5 +123,24 @@ note PASSWD "$(awk -F: '$1=="root"{print ($2==""?"empty":"set")}' "$R/etc/shadow
 note DROPBEAR "$(grep -c 'option PasswordAuth' "$R/etc/config/dropbear" 2>/dev/null) PasswordAuth setting(s)"
 
 echo
+echo "== 9. firmware defaults present"
+# A stale build tree silently drops files added after the last sync, so check
+# the ones the images depend on instead of trusting the copy.
+if [ -f "$R/etc/config/nlbwmon" ]; then
+    if [ -f "$R/etc/sysctl.d/91-nlbwmon.conf" ]; then
+        note OK "91-nlbwmon.conf"
+    else
+        note FAIL "91-nlbwmon.conf missing (nlbwmon installed)"; fail=1
+    fi
+fi
+if [ -f "$R/etc/config/zerotier" ]; then
+    if [ -x "$R/etc/uci-defaults/zzz-zt-zone" ]; then
+        note OK "zzz-zt-zone"
+    else
+        note FAIL "zzz-zt-zone missing or not executable (zerotier installed)"; fail=1
+    fi
+fi
+
+echo
 if [ "$fail" -eq 0 ]; then echo "RESULT: PASS"; else echo "RESULT: ISSUES FOUND"; fi
 exit "$fail"

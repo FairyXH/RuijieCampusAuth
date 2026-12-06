@@ -85,6 +85,19 @@ if [ -f /etc/config/zerotier ]; then
 	fi
 fi
 
+# A deployment that sets zerotier's config_path=/etc/zerotier keeps its node
+# identity and controller state there; the init script refuses to start when
+# the directory is missing. Keep it only when it exists, so the R4A (which
+# leaves config_path unset) gains no extra rule.
+if [ -d /etc/zerotier ]; then
+	mkdir -p /lib/upgrade/keep.d
+	if ! grep -qx '/etc/zerotier/' /lib/upgrade/keep.d/zerotier-config 2>/dev/null; then
+		echo '/etc/zerotier/' >>/lib/upgrade/keep.d/zerotier-config
+	fi
+	[ -f /etc/zerotier.conf ] &&
+		echo '/etc/zerotier.conf' >>/lib/upgrade/keep.d/zerotier-config
+fi
+
 # Services with no external prerequisite. mwan3, sqm, watchcat and
 # https-dns-proxy are started by fw-autodetect once it has a value to use.
 for service in nlbwmon miniupnpd upnpd; do
