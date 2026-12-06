@@ -596,4 +596,42 @@ R3G 重编后仍需真实校园环境验证。
   包清单、尺寸与 0.13.1 相同，只有菜单路径和视图源码清理的差异。
 - 0.13.1 产物移入工具包 `Backup/firmware-0.13.1/`。
 
+### 站点互访：10.0.0.0/24 ↔ 10.0.1.0/24（2026-12-06）
+
+现象：ZeroTier 显示 ONLINE/OK，但成员连 10.90.5.135 都不通，更看不到
+10.0.0.0/24。原因有两层：
+
+1. **防火墙没有 zt zone**。zerotier 包不创建 netifd 接口，`zt*` 设备不
+   属于任何 zone，fw4 的 input/forward 链直接丢弃；检查时 nft 规则里
+   zt 引用数为 0。
+2. 运行中的网络开关被改成了 `allowGlobal=1`、`allowDefault=1`
+   （UCI 里 `allow_managed/allow_dns` 还丢了）。这会让控制器一旦下发
+   0.0.0.0/0 就顶掉路由器默认路由，属于危险配置。
+
+处理（现场已生效，`/etc/config` 为 conffile，跨升级保留）：
+
+- UCI 恢复 `allow_managed=1`、`allow_global=0`、`allow_default=0`、
+  `allow_dns=0`，重启 zerotier 让 init 重写
+  `networks.d/<nwid>.local.conf`；`zerotier-cli -j` 复核通过。
+- 新增 zone `zt`：`device='zt+'`、input/output/forward 均 ACCEPT、
+  不 masquerade；新增 forwarding `lan→zt` 与 `zt→lan`。
+  `fw4 reload` 后规则为 `iiface "zt*"` 的 input/forward/output 链，
+  `forward_zt` 跳 `accept_to_lan`，`forward_lan` 跳 `accept_to_zt`。
+- 源码固化：`files/boards/common/etc/uci-defaults/zzz-zt-zone`，
+  仅在 `/etc/config/zerotier` 存在且尚无同名 zone 时创建，幂等。
+  `build-target.sh` 与 `build-image.sh` 都会 chmod `etc/uci-defaults/zz*`。
+
+第二段 LAN 还差两件事（不在本机可控范围）：
+
+- 对端路由器（10.0.1.1，R3G）必须加入同一网络
+  `a581878f7d17481a` 并在 Central 授权。检查时 R4A 的 peer 表只有
+  控制器与 relay，没有第二个成员在线。
+- 路由：推荐在 ZeroTier Central → Routes 添加
+  `10.0.0.0/24 via 10.90.5.135`、`10.0.1.0/24 via <对端 ZT 地址>`，
+  两端 `allow_managed=1` 会自动安装；对端防火墙也需要同样的 zt zone
+  （0.14.0 起由 `zzz-zt-zone` 自动创建）。
+- 两端都不做 masquerade，依赖上述双向路由；客户端侧需允许
+  managed routes。
+
+
 

@@ -1369,6 +1369,13 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
   `a581878f7d17481a`（ZhangNet），已在 Central 授权，状态 `OK`，
   地址 `10.90.5.135/24`（接口 `ztfl6jbr3h`，5 个直连 peer）。
   刷 0.13.2 后节点 ID 与地址不变，验证了 uci secret 的跨升级保留。
+- 站点互访（2026-12-06）：R4A 新增防火墙 zone `zt`（device `zt+`，
+  input/output/forward ACCEPT、无 masq）与 lan↔zt 双向 forwarding，
+  源码固化在 `boards/common/etc/uci-defaults/zzz-zt-zone`；并修回
+  `allowManaged=1 / allowGlobal=0 / allowDefault=0 / allowDNS=0`
+  （之前被改成 global/default=1）。10.0.1.0/24 侧仍待 R3G 加入同一
+  网络，再在 Central 加 `10.0.0.0/24→10.90.5.135`、
+  `10.0.1.0/24→R3G 的 ZT 地址` 两条 managed route。
 - overlay 从 3.0MB 降到 2.1MB（可用 1.8MB）：`rootfs_data` 是 rootfs
   分区尾部剩余空间，镜像变大就等比缩小，不是固定 3MiB。
 - 细节见 `docs/FIRMWARE_INVENTORY.md` E.8。
