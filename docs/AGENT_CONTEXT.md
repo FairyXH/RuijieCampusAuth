@@ -1642,3 +1642,34 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
 "解锁模块"行。两份工具包顶层已切到 0.15.5 / 0.13.11，旧版移入
 `Backup/firmware-0.15.4/`、`Backup/firmware-0.13.9/`；checksums
 覆盖产物与归档（52 / 45 项，`sha256sum -c` 全过）。
+
+## 33. 2026-12-07 R3G 刷入 0.15.5 与配置恢复
+
+- **备份（刷前，01:36）**：设备 `/mnt/usbdata/backup-0.15.5/` +
+  PC `MiR3G_V1-Openwrt/Backup/cfg-2026-12-07-pre0155/`。
+  `etc.tar.gz` 38.8MB（sha256 `e7062181…`）、`overlay-upper.tar.gz`
+  29.6MB（`5fa47dfa…`）、`opkg-installed.txt`（516）、
+  `wwan-watchdog*`、`board.json`、刷前 boot_id `d80ee517…`。
+  备份含账号/学校档案，仅本地保存。
+- **刷写**：镜像经 LAN 上传 U 盘，设备上复核 sha256
+  `a900d634…`；`sysupgrade -T` 通过；保留配置升级，USB bind mount
+  到 `/tmp/imgmnt` 规避 tmpfs 复制；日志 `flash-0.15.5.log`。
+- **结果**：新 boot_id `3b483ec9…`（两次重启后），rootfs
+  `cfg80211.ko` = `05a8b5e9…`，516 包，overlay 33.4M/54.5M，
+  natfrp 由 custom-packages 首启恢复并运行。
+- **两个首启问题（已现场修复）**：
+  1. `/etc/config/ruijie-auth` 被镜像默认覆盖成 `enabled=0/device=auto`
+     （账号段保留）。其余 `/etc/config/*` 与数据目录逐文件比对全部
+     一致。已从备份恢复 `enabled=1/device=wan`，`uci commit`；两次
+     重启后保持。
+  2. `/etc/rc.d/S95ruijie-auth`（以及 S99ruijie-disguise）在保留升级后
+     消失，导致服务不自启；但用 7z 检查 0.15.5 镜像 rootfs，这些链接
+     本来就在。已手动 `enable` 补链。两次重启验证
+     ruijie-auth/netalive/wwan-watchdog/natfrp 四个进程均自启。
+- **设备专用脚本**：`/etc/wwan-watchdog.sh`、init、config、rc.d 从
+  备份恢复；`log(){ :; }`、`quiet_active(){ return 1; }`、
+  `interval=1`，单实例运行，`logread` 计数 0。
+- **DoH**：设备配置里的个人端点 `d9203887.6.00p.net` 保留
+  （`force_dns=0`），属设备配置而非固件内置。
+- 认证在 01:50 处于“重试中/未找到认证服务器”，与校园网凌晨策略
+  一致，非固件问题。
