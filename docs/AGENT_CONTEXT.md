@@ -1516,3 +1516,38 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - 0.15.1（R3G）/0.13.6（R4A）镜像在 VM 用 c2 重编中；已刷的 0.15.0
   内嵌 c1（有 bug），但设备已用 c2 ipk 覆盖，重刷可选。
 
+## 29. 2026-12-06 C 插件压力测试（R3G 实机）
+
+### 认证器：5 项全过，无新缺陷
+
+| 项 | 方法 | 结果 |
+|---|---|---|
+| 快速重启 | 20×（2s 间隔）+ 30× 连续 | 始终单进程、每次认证成功 |
+| 接口抖动 | ifdown/ifup wan（含 1 次快速重连） | 自动恢复认证，HTTP 200 |
+| 控制面轰炸 | 10×(reload+auth+status) 并发 | 无崩溃；并发 auth 引发服务器 EAP-Failure，客户端自动重试恢复（服务端拒绝，行为正确） |
+| pause/resume | 5 轮 | 每轮 resume 均重新认证成功 |
+| 并发状态读 | 50× `status --json` 并发 | JSON 全合法；RSS 968KB、14 fd 稳定 |
+
+### 保活器：发现并修复 2 个致命缺陷
+
+- **Bug A：`stop_streams` 不传播 cancel（commit `e50c90e`）**。只设
+  `e->active_cancel`，而 runner 只看 `r->cancel`；每次让行/重载/暂停都
+  泄漏一个 detached runner 继续发流并访问已释放配置。
+- **Bug B：`runner_free` 二次 join（commit `e50c90e`）**。`runner_join`
+  成功路径已 reap，`runner_free` 又 join 一次；musl 下对已回收线程
+  join 是 UAF，正是 `do_page_fault` 三次崩溃地址低 12 位恒为 `d9c`
+  的原因。修复：记录 `joined` 标志，最多 join 一次。
+- 定位手段：用仓库 `transport.c` 交叉编译 60 行 EAPOL sniffer；给
+  netalive 打 DBG 输出确认丢弃点；-O0/-O2 对比缩小到让行路径。
+- 另修：ipk 构建未把版本传进 `NA_VERSION`（commit `3bb4400`），镜像
+  默认版本升到 `0.5.0-c2`（commit `1eaf060`）。
+- 修复后复验：两次真实"让行→冷却→监测→探测→保持"完整循环，单进程、
+  零新增 SEGV；6 轮让行+热重载后 RSS 2396→2404KB、线程 1→1、
+  fd 3→3、PID 不变。
+- 交付：`netalive_0.5.0-c2_mipsel_24kc.ipk`（62,051 B，sha256
+  `542f36c9fbbffc343fd52525f8556ee7286fc714f31d91aa96d8fa729d9d7ea2`）；
+  镜像 `0.15.2`（R3G，sha256 `f137f04e…`）、`0.13.7`（R4A，sha256
+  `cf849466…`）均内置 c2。
+- 环境注意：R3G 无 `pkill`，用 `/proc` 扫描 cmdline 精确匹配杀进程；
+  `pgrep -f` 会匹配到自己的 shell 命令行，导致误判孤儿进程。
+
