@@ -152,6 +152,7 @@ for p in \
 	etc/config/sqm_uplinks \
 	etc/config/mwan3 \
 	etc/config/watchcat \
+	etc/config/https-dns-proxy \
 	etc/init.d/ruijie-auth \
 	etc/init.d/ruijie-disguise \
 	etc/hotplug.d/iface/90-ruijie-auth \

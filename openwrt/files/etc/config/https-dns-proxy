@@ -2,7 +2,9 @@ config main 'config'
 	option canary_domains_icloud '1'
 	option canary_domains_mozilla '1'
 	option dnsmasq_config_update '*'
-	option force_dns '1'
+	# No upstream is configured in the image (see below), so DNS must not be
+	# redirected to a DoH instance that does not exist.
+	option force_dns '0'
 	option notrack_dns '1'
 	list force_dns_port '53'
 	list force_dns_port '853'
@@ -16,6 +18,6 @@ config main 'config'
 	option listen_addr '127.0.0.1'
 	option force_ip_family 'ipv4'
 
-config https-dns-proxy
-	option bootstrap_dns '223.5.5.5,223.6.6.6'
-	option listen_port '5053'
+# No `config https-dns-proxy` instance is shipped on purpose: the DoH upstream
+# and its bootstrap servers depend on the deployment. Add one in LuCI
+# (Services -> HTTPS DNS Proxy), pick a preset, then set force_dns=1 above.
