@@ -98,6 +98,15 @@ if [ -d /etc/zerotier ]; then
 		echo '/etc/zerotier.conf' >>/lib/upgrade/keep.d/zerotier-config
 fi
 
+# The natfrp launcher keeps its token and tunnel state in /etc/natfrp; losing
+# it on upgrade would drop the only remote access path of a field device.
+if [ -d /etc/natfrp ]; then
+	mkdir -p /lib/upgrade/keep.d
+	if ! grep -qx '/etc/natfrp/' /lib/upgrade/keep.d/natfrp-config 2>/dev/null; then
+		echo '/etc/natfrp/' >>/lib/upgrade/keep.d/natfrp-config
+	fi
+fi
+
 # Services with no external prerequisite. mwan3, sqm, watchcat and
 # https-dns-proxy are started by fw-autodetect once it has a value to use.
 for service in nlbwmon miniupnpd upnpd; do
