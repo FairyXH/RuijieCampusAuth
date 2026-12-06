@@ -1434,3 +1434,22 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
   managed route，避免硬编码。
 - 0.14.0 未重新刷入修复；下次构建会带上述两个修复。
 
+## 25. 2026-12-06 R4A 稳定性巡检（09:27–15:39）
+
+- 25 个样本，0 次 down、0 次重启（boot_id `74be7ff9…` 全程不变），
+  uptime 4.9h → 11.1h；评级：稳定。
+- load1 均值 0.20 / 峰值 0.90；MemAvailable 最低 15.2MB；overlay
+  余量最低 1392KB（15:26 临时装 OpenVPN/miniupnpc/natpmpc 后；此前
+  约 1.8MB）。conntrack 峰值 4798/15360；WiFi 客户端 2–31；
+  ZeroTier 全程 ONLINE/OK，直连 peer 3–5；WAN 丢包 0，RTT 均值
+  26.5ms、峰值 34.7ms。
+- kerr=1（12:41 诊断用 curl 的 OOM，非守护进程）；logerr_sig 峰值
+  18，来源为 nlbwmon 的已知缓冲问题（commit 7034239，已修未刷）与
+  15:26 OpenVPN 隧道重启的瞬时重连，不是新缺陷。
+- 0.13.3 已构建：12,977,250 B，sha256
+  `9958c085eef5c82bdd7d75e1dd6a8d0896c9136d11751abfb380fe7d19d2fd98`；
+  但按当晚新增的插件红线，该镜像仍含 ZeroTier，需按
+  `docs/FIRMWARE_PLUGIN_POLICY.md` 重编（0.13.4）。
+- 待刷入：91-nlbwmon.conf、zzz-zt-zone、zz-fstab-mountpoints、
+  block-mount（R3G），以及移除 ZeroTier / natfrp 的包清单。
+

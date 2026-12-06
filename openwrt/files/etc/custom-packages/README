@@ -15,5 +15,9 @@ install.sh 以 root 身份、在此目录下运行，负责 opkg install 以及�
 的安装后步骤。目录会通过 /lib/upgrade/keep.d/custom-packages 在
 sysupgrade 时保留。
 
-注意：overlay 只有约 53MB，natfrp/雷神这类大包请先确认剩余空间，或者
-把缓存放在 U 盘上。
+注意：overlay 只有约 53MB，大包请先确认剩余空间，或者把缓存放在 U 盘上。
+
+按固件插件红线（docs/FIRMWARE_PLUGIN_POLICY.md），ZeroTier、SAKURA
+natfrp、雷神等强依赖单一厂商服务的插件不得内置进镜像；确有需要时只能
+通过本目录手动 ipk 安装。frpc、OpenGNB、N2N 这类可自建/可换服务端的
+开源插件才允许内置。
