@@ -91,9 +91,9 @@ p logerr "$(logread 2>/dev/null | grep -E 'daemon\.err|user\.err|kern\.err' |
 # Significant errors: drop boot-time IPv6 chatter, DT warnings, the daemon's
 # own banners and the nlbwmon buffer cap (queued fix, tracked separately).
 p logerr_sig "$(logread 2>/dev/null | grep -E 'daemon\.err|user\.err|kern\.err' |
-	grep -vcE 'nlbwmon\[[0-9]+\]: (The netlink|by the kernel|at least 524288|Netlink receive failure|Unable to dump)|Starting (V6 )?Control Plane|luci: accepted login|Failed to send (RS|SOLICIT).*(Network unreachable|Address not available)|OF: Bad cell count')"
+	grep -vcE 'nlbwmon\[[0-9]+\]: (The netlink|by the kernel|at least 524288|Netlink receive failure|Unable to dump)|Starting (V6 )?Control Plane|Control Plane Stop|luci: accepted login|Failed to send (RS|SOLICIT).*(Network unreachable|Address not available)|OF: Bad cell count')"
 p logerr_tail "$(logread 2>/dev/null | grep -E 'daemon\.err|user\.err|kern\.err' |
-	grep -vE 'nlbwmon\[[0-9]+\]: (The netlink|by the kernel|at least 524288|Netlink receive failure|Unable to dump)|Starting (V6 )?Control Plane|luci: accepted login|Failed to send (RS|SOLICIT).*(Network unreachable|Address not available)|OF: Bad cell count' |
+	grep -vE 'nlbwmon\[[0-9]+\]: (The netlink|by the kernel|at least 524288|Netlink receive failure|Unable to dump)|Starting (V6 )?Control Plane|Control Plane Stop|luci: accepted login|Failed to send (RS|SOLICIT).*(Network unreachable|Address not available)|OF: Bad cell count' |
 	tail -n 1 | cut -c1-160)"
 p reboot_marker "$(dmesg 2>/dev/null | grep -icE 'reboot: Restarting system|systemd-shutdown')"
 REMOTE
