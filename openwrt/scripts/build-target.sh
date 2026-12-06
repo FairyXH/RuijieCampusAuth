@@ -108,15 +108,14 @@ if [ "$UA" = "ua2f" ]; then
 	[ -f "$UA2F_LUCI" ] || { echo "missing $UA2F_LUCI" >&2; exit 2; }
 fi
 
-# ZeroTier has no official LuCI app in any 24.10 feed; a build that includes
-# the daemon gets our in-tree page (settings + live status + zh-cn).
-ZT_LUCI=
+# ZeroTier is forbidden in firmware images (docs/FIRMWARE_PLUGIN_POLICY.md):
+# it depends on one vendor's central service. Refuse it here instead of
+# silently wiring the daemon in; scripts/build-ipk-zerotier.sh still builds
+# the LuCI page for a manual ipk install.
 case " ${EXTRA_PACKAGES:-} " in
 	*" zerotier "*)
-		ZT_LUCI_VERSION=${ZT_LUCI_VERSION:-1.0.0}
-		VERSION="$ZT_LUCI_VERSION" sh "$ROOT/scripts/build-ipk-zerotier.sh"
-		ZT_LUCI="$OUT/ipk/luci-app-zerotier_${ZT_LUCI_VERSION}_all.ipk"
-		[ -f "$ZT_LUCI" ] || { echo "missing $ZT_LUCI" >&2; exit 2; }
+		echo "error: zerotier must not be embedded (docs/FIRMWARE_PLUGIN_POLICY.md)" >&2
+		exit 2
 		;;
 esac
 
@@ -137,7 +136,7 @@ PKG_FILE="$ROOT/scripts/packages/${TIER}.txt"
 PACKAGES=$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$PKG_FILE" | tr '\n' ' ')
 [ -n "$UA_IPK" ] && PACKAGES="$PACKAGES $UA_IPK"
 [ -n "$UA2F_LUCI" ] && PACKAGES="$PACKAGES $UA2F_LUCI"
-[ -n "$ZT_LUCI" ] && PACKAGES="$PACKAGES $ZT_LUCI"
+
 PACKAGES="$PACKAGES $AUTH_IPK $NETALIVE_IPK $OPENGNB_IPK $N2N_IPK${THEME_IPKS} ${EXTRA_PACKAGES:-}"
 
 # Files overlay: generic + board-specific.

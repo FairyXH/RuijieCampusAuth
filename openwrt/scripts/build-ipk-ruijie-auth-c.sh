@@ -15,13 +15,13 @@ set -eu
 #   COMMIT          commit string baked into `ruijie-auth version`
 #
 # The package keeps the name `ruijie-auth`, so installing it replaces the Go
-# build in place. /etc/config/ruijie-auth (and the wwan-watchdog config) are
-# conffiles; existing accounts and settings survive an upgrade.
+# build in place. /etc/config/ruijie-auth is a conffile; existing accounts and
+# settings survive an upgrade.
 #
 # The binary is fully static (dietlibc-free): the C daemon plus mbedTLS are
 # the only payload. The postinst restarts the authenticator itself; it does
-# not touch the disguise or wwan-watchdog services, which keep their own
-# lifecycle from the firmware image.
+# not touch the disguise service, which keeps its own lifecycle from the
+# firmware image.
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CROOT="$ROOT/ruijie-auth-c"
@@ -66,9 +66,6 @@ rm -f "$STAGE/ruijie-auth"
 put "$ROOT/files/etc/init.d/ruijie-auth" etc/init.d/ruijie-auth 0755
 put "$ROOT/files/etc/init.d/ruijie-disguise" etc/init.d/ruijie-disguise 0755
 put "$ROOT/files/etc/config/ruijie-auth" etc/config/ruijie-auth 0600
-put "$ROOT/files/etc/config/wwan-watchdog" etc/config/wwan-watchdog 0644
-put "$ROOT/files/etc/init.d/wwan-watchdog" etc/init.d/wwan-watchdog 0755
-put "$ROOT/files/etc/wwan-watchdog.sh" etc/wwan-watchdog.sh 0755
 put "$ROOT/files/etc/sysctl.d/90-ruijie.conf" etc/sysctl.d/90-ruijie.conf 0644
 put "$ROOT/files/etc/hotplug.d/iface/90-ruijie-auth" etc/hotplug.d/iface/90-ruijie-auth 0755
 put "$ROOT/files/etc/hotplug.d/net/90-ruijie-usbwan" etc/hotplug.d/net/90-ruijie-usbwan 0755
@@ -118,7 +115,7 @@ Description: Ruijie campus network 802.1X authenticator (C) with LuCI management
 EOF
 
 # Keep the user's accounts/settings/profile across an ipk upgrade.
-printf '/etc/config/ruijie-auth\n/etc/config/wwan-watchdog\n' > "$CONTROL/conffiles"
+printf '/etc/config/ruijie-auth\n' > "$CONTROL/conffiles"
 
 cat > "$CONTROL/postinst" <<'EOF'
 #!/bin/sh

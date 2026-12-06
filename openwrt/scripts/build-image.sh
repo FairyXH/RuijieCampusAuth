@@ -199,8 +199,6 @@ chmod 0755 "$STAGE/usr/bin/ua3f" \
 	"$STAGE/etc/init.d/ua3f-scope" \
 	"$STAGE/etc/init.d/ruijie-disguise" \
 	"$STAGE/etc/init.d/ruijie-auth" \
-	"$STAGE/etc/init.d/wwan-watchdog" \
-	"$STAGE/etc/wwan-watchdog.sh" \
 	"$STAGE/etc/init.d/r3g-defaults" \
 	"$STAGE/usr/sbin/ua3f-scope" \
 	"$STAGE/usr/sbin/usbip-share" 2>/dev/null || true
@@ -220,7 +218,6 @@ ln -sf ../init.d/r3g-defaults "$STAGE/etc/rc.d/S99r3g-defaults"
 ln -sf ../init.d/ua3f-scope "$STAGE/etc/rc.d/S99ua3f-scope"
 ln -sf ../init.d/ua3f-scope "$STAGE/etc/rc.d/K10ua3f-scope"
 ln -sf ../init.d/usbipd "$STAGE/etc/rc.d/S80usbipd"
-ln -sf ../init.d/wwan-watchdog "$STAGE/etc/rc.d/S97wwan-watchdog"
 
 cd "$IB"
 PATH=/opt/openwrt/gnu-bin:$PATH make image \
