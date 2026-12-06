@@ -1,0 +1,22 @@
+#!/bin/sh
+
+# fstab mounts fail silently when their target directory is missing (for
+# example /mnt/usbdata after a sysupgrade: /mnt is tmpfs-backed in the
+# image and only /etc is preserved). Create every configured target
+# before /etc/init.d/fstab runs, without hardcoding board paths.
+
+[ -f /etc/config/fstab ] || exit 0
+
+. /lib/functions.sh
+
+ensure_target() {
+	local target
+
+	config_get target "$1" target
+	[ -n "$target" ] && mkdir -p "$target"
+}
+
+config_load fstab
+config_foreach ensure_target mount
+
+exit 0
