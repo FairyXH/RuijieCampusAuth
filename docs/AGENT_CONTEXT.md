@@ -1373,9 +1373,13 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
   input/output/forward ACCEPT、无 masq）与 lan↔zt 双向 forwarding，
   源码固化在 `boards/common/etc/uci-defaults/zzz-zt-zone`；并修回
   `allowManaged=1 / allowGlobal=0 / allowDefault=0 / allowDNS=0`
-  （之前被改成 global/default=1）。10.0.1.0/24 侧仍待 R3G 加入同一
-  网络，再在 Central 加 `10.0.0.0/24→10.90.5.135`、
-  `10.0.1.0/24→R3G 的 ZT 地址` 两条 managed route。
+  （之前被改成 global/default=1）。R3G（节点 `ecb7b7fc86`，ZT
+  `10.90.5.142/24`）已同样配置 zone，并用 `/etc/rc.local` 固化
+  `10.0.0.0/24 via 10.90.5.135`；R4A 侧为 `10.0.1.0/24 via
+  10.90.5.142`。实测双方向通（R4A→10.0.1.1 HTTP 200；R3G→10.0.0.101
+  5/5），RTT 约 400ms，两端 peer 均为 RELAY（校园网 UDP 打洞失败）。
+  两端 `config_path=/etc/zerotier` 的部署由 defaults 写
+  `/lib/upgrade/keep.d/zerotier-config` 保留。
 - overlay 从 3.0MB 降到 2.1MB（可用 1.8MB）：`rootfs_data` 是 rootfs
   分区尾部剩余空间，镜像变大就等比缩小，不是固定 3MiB。
 - 细节见 `docs/FIRMWARE_INVENTORY.md` E.8。

@@ -621,17 +621,30 @@ R3G 重编后仍需真实校园环境验证。
   仅在 `/etc/config/zerotier` 存在且尚无同名 zone 时创建，幂等。
   `build-target.sh` 与 `build-image.sh` 都会 chmod `etc/uci-defaults/zz*`。
 
-第二段 LAN 还差两件事（不在本机可控范围）：
+第二段 LAN 的配置与实测（2026-12-06 11:00 左右完成）：
 
-- 对端路由器（10.0.1.1，R3G）必须加入同一网络
-  `a581878f7d17481a` 并在 Central 授权。检查时 R4A 的 peer 表只有
-  控制器与 relay，没有第二个成员在线。
-- 路由：推荐在 ZeroTier Central → Routes 添加
-  `10.0.0.0/24 via 10.90.5.135`、`10.0.1.0/24 via <对端 ZT 地址>`，
-  两端 `allow_managed=1` 会自动安装；对端防火墙也需要同样的 zt zone
-  （0.14.0 起由 `zzz-zt-zone` 自动创建）。
-- 两端都不做 masquerade，依赖上述双向路由；客户端侧需允许
-  managed routes。
+- R3G 其实早已在同一网络：节点 `ecb7b7fc86`、ZT 地址
+  `10.90.5.142/24`、状态 `OK`（24.10.0 r28427）。缺的同样是 zone、路由
+  和安全的 allow 开关。
+- R3G 现场配置：新增 zone `zt`（`device='zt+'`，input/output/forward
+  ACCEPT、无 masq）+ `lan↔zt` forwarding；`allow_managed=1 /
+  allow_global=0 / allow_default=0 / allow_dns=0` 并重启 zerotier；
+  `/etc/rc.local` 增加等待 zt 设备后 `ip route replace 10.0.0.0/24 via
+  10.90.5.135` 的启动块（rc.local 在 keep.d 中，跨升级保留）。
+- R4A 回程：`/etc/rc.local` 增加 `10.0.1.0/24 via 10.90.5.142`，当前
+  路由已生效；zone 已在上一节配置。
+- 实测：
+  - R4A → `10.0.1.1`：3/3，HTTP 200
+  - R3G → `10.0.0.1`：8/8；R3G → R4A 内网终端 `10.0.0.101`：5/5
+  - 双方向 RTT 约 400ms：两端的 peer 链接都是 `RELAY`，校园网侧 UDP
+    打洞失败，ZeroTier 走中继。功能可用，延迟取决于中继节点。
+- 两端都不做 masquerade；若走 ZeroTier Central managed routes 可去掉
+  rc.local 里的静态路由，两条路都可用。固件本身不含任何 LAN 网段常量：
+  zone 用 `zt+` 设备匹配，路由值属于部署配置。
+- `config_path=/etc/zerotier` 的部署：`zz-common-defaults` 现在会在
+  该目录存在时写入 `/lib/upgrade/keep.d/zerotier-config`，避免升级后
+  init 因配置目录缺失拒绝启动（旧 R3G 靠 luci-app-zerotier 包自带的
+  keep 项，0.14.0 起由 defaults 接管）。
 
 
 
