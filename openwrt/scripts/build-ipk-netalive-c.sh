@@ -30,11 +30,13 @@ CONTROL="$STAGE/control"
 CBUILD="$OUT/ipk/cbuild"
 
 CC="$TOOLCHAIN/bin/mipsel-openwrt-linux-musl-gcc"
+STRIP="$TOOLCHAIN/bin/mipsel-openwrt-linux-musl-strip"
 if [ ! -x "$CC" ]; then
 	echo "error: cross compiler not found: $CC" >&2
 	echo "set SDK to the OpenWrt 24.10.8 SDK directory" >&2
 	exit 1
 fi
+[ -x "$STRIP" ] || STRIP="${CC%-gcc}-strip"
 if [ ! -d "$STAGING/usr/include/curl" ]; then
 	echo "error: libcurl headers missing under $STAGING/usr/include/curl" >&2
 	echo "build them first:" >&2
@@ -48,6 +50,11 @@ make -C "$CORE" BUILD_DIR="$CBUILD" CC="$CC" \
 	CFLAGS="-O2 -std=gnu11 -Wall -Wextra -I$STAGING/usr/include" \
 	LDFLAGS="-L$STAGING/usr/lib" \
 	CURL_LIBS="-lcurl"
+
+# OpenWrt ipks ship stripped binaries.
+"$STRIP" "$CBUILD/netalive"
+BIN_SIZE=$(wc -c <"$CBUILD/netalive")
+echo "binary: $BIN_SIZE bytes (stripped)"
 
 rm -rf "$STAGE"
 mkdir -p "$DATA" "$CONTROL"
@@ -97,7 +104,7 @@ SIZE=$(du -sk "$DATA" | awk '{print $1}')
 cat > "$CONTROL/control" <<EOF
 Package: netalive
 Version: $VERSION
-Depends: libc, libcurl4, nftables-json, ca-bundle
+Depends: libc, luci-base, rpcd, firewall4, nftables-json, libcurl4, ca-bundle, libgcc1
 Source: netalive
 SourceName: netalive
 License: MIT
