@@ -1476,3 +1476,21 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - R3G 0.15.0（无 ZeroTier/natfrp、含 block-mount/fstab 修复）构建
   仍受 VM 到镜像源下载不稳影响，待重试。
 
+## 27. 2026-12-06 R3G 0.15.0 刷入与认证测试
+
+- 0.15.0：55,420,026 B，sha256
+  `db9136fbeca1f72e03f4604547012a55f424b38bef18bcd8ebe72aef1eecd19c`；
+  manifest 内置 openvpn-mbedtls 2.6.23、opengnb 1.6.9、n2n 3.1.1、
+  ruijie-auth 0.15.0-c1、netalive 0.5.0-c1，ZeroTier/natfrp 计数 0。
+- natfrp 不内置；刷前把二进制压缩放到 `/etc/custom-packages/`，
+  `install.sh` 首启恢复并启动，FRP 54473 成功回来（验证了该机制）。
+- 认证测试：C 版客户端在 `phy0-sta0`（HXXY-WiFi）上找不到 802.1X
+  服务器（网络在线时暂停）。改 `device=wan` 后，`dhcp_mode=before`
+  释放/续租有线 DHCP 失败，导致有线默认路由丢失、FRP 掉线；设备
+  仍在 LAN 上，但远程不可达。
+- 恢复（本地 LAN）：停认证 → `device=auto`/`dhcp_mode=none` →
+  `ifup wan` → natfrp 自动重连。之后若要再测有线认证，用
+  `device=wan` + `dhcp_mode=none`，避免再踢掉租约。
+- R4A 0.13.5：10,355,810 B，sha256 `f6ac1549…`，内置 C 认证/保活 +
+  OpenVPN/OpenGNB/N2N，未刷入；工具包已更新。
+
