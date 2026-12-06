@@ -646,5 +646,33 @@ R3G 重编后仍需真实校园环境验证。
   init 因配置目录缺失拒绝启动（旧 R3G 靠 luci-app-zerotier 包自带的
   keep 项，0.14.0 起由 defaults 接管）。
 
+## E.9 C 版认证器与保活插件（2026-12-06）
+
+### ruijie-auth C 0.15.0-c1（完成并验收）
+
+- 协议核心 964/964、单元测试 193/0；与 Go 0.13.2 的 `status`
+  （文本/JSON）、`log`、`accounts`、`servers`、`discovery`、
+  `profile list|show|import`、`selftest`、`--help`、错误路径等输出
+  逐字节一致；`profile import` 生成的 UCI 文件与备份命名一致。
+- 静态 MIPS32 二进制 969,496 B（strip），ipk 583,194 B，
+  sha256 `0233f4359a0f560eb5245f6fed8dce893425cdd79eefce08fc66356efb5645ee`。
+- 工具包交付：`MiR4A_V1_Openwrt_ruijie-auth_0.15.0-c1.ipk`。
+- R4A 实测（最终二进制放 `/tmp` 直跑，不动 opkg）：`version`、
+  `status`、`status --json` 正常，`/proc/net/packet` 无 socket；
+  配置与 opkg 状态未变，服务保持 `disabled`。此前子代理的
+  安装/卸载测试后已恢复原 Go 二进制（md5 `c2c68542…`）。
+- 已知边界：PEAP/EAP-TLS 未做真实认证服务器握手（仅有语料/TLS
+  代码审查）；TLS 失败文本来自 mbedTLS 而非 Go；GB18030 仅两字节
+  GBK（与现有解码一致）；`version` 的运行时元数据不同。
+- 提交：`982ff00`、`70e3051`。
+
+### netalive C（进行中）
+
+- 规格：`docs/NETALIVE_C_PORT.md`。要求与 Go 版 1:1：同一 UCI、
+  同一 nft 表/mark/计数器、同一状态机时序、同一 status JSON。
+- 完成后在 R4A 以 `keep_down=50`、`keep_up=10` 做 60–90 秒实测，
+  验证 nft self/other 计数、pacing、status 与 SIGTERM 清理。
+
+
 
 
