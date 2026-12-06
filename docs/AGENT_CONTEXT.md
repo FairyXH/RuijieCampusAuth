@@ -1573,3 +1573,42 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - 教训：镜像默认配置改动后必须重新同步 VM 的 `~/rc/files`，
   增量同步只传了 scripts/sources 会留下旧默认。
 
+## 31. 2026-12-07 固件通用性审计（去除部署专用内容）
+
+### R3G 设备侧（仅本机，不改固件）
+
+- `wwan-watchdog.sh` 改为激进重连：`interval=1`（发现断开 1 秒内
+  重连）、`quiet_active()` 恒返回 1（不再因认证静默窗口放慢到
+  60s）、`log()` 改为 `:`（完全静默）、`enabled=1`。
+  备份 `/etc/wwan-watchdog.sh.bak-aggressive`。验证：单实例运行、
+  interval=1、5 秒内 logread 中 wwan-watchdog 记录 0 → 0。
+
+### 固件侧移除（commit `03eee2a`）
+
+| 移除项 | 原因 |
+|---|---|
+| `etc/wwan-watchdog.sh`、`etc/init.d/wwan-watchdog`、`etc/config/wwan-watchdog` | STA 上行保活属具体部署，不进通用固件；auth ipk 也不再携带 |
+| `https-dns-proxy` 的 `resolver_url`（个人化 DoH 端点） | 部署专用；镜像改为不带上游，由 LuCI 选择 |
+| `zzz-zt-zone`（ZeroTier 防火墙 glue） | 固件已禁 ZeroTier；`build-target.sh` 改为遇到 zerotier 直接报错退出 |
+| `build-ipk-netalive-c.sh` 的 `ASSETS=$ROOT/netalive/files` | 归档后路径失效；资产移到 `openwrt/netalive-c/files/` |
+
+审计其余项均通用：无硬编码 IP/网段/MAC/SSID，认证默认配置无学校
+字段（school_code/profile_name/service_name 均未预置），netalive
+默认 `enabled=0` 且全部测速源 `enabled=0`，watchcat 的 pinghosts
+留空由 fw-autodetect 推导。
+
+**构建缓存坑**：镜像构建会复用 `build/ipk-c/*.ipk`；改动 ipk 内容
+后必须删除缓存 ipk 再编，否则旧包（含已移除文件）会被烘进 rootfs。
+本次先因此把 watchdog 带进 0.15.3 首版，删缓存重建后确认
+rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
+
+### 干净镜像
+
+| 镜像 | 大小 | SHA256 |
+|---|---|---|
+| R3G `0.15.3` | 55,420,026 | `3fd9a78dc4fd79b879a1214d1cf3535c4703650f207af068d2c75e9869026f43` |
+| R4A `0.13.8` | 10,355,810 | `e82a3b9bcb66242a4a95c09be9b67f22ce0a28a5f9490f3c1580a74f4fe48b9e` |
+
+两者 manifest 中 `wwan-watchdog` 计数为 0，内置 C 认证 0.15.0-c2
+与保活 0.5.0-c2。已交付工具包并通过 `sha256sum -c`。
+
