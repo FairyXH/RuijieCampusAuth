@@ -56,7 +56,7 @@ MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERS
 MIHOMO_GZ=${MIHOMO_GZ:-"$OUT/openclash/mihomo-linux-mipsle-softfloat-v${MIHOMO_VERSION}.gz"}
 
 # Link keepalive daemon (Go). Built from this tree, so the ipk is local.
-NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c1}
+NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c2}
 NETALIVE_IPK=${NETALIVE_IPK:-"$OUT/ipk/netalive_${NETALIVE_C_VERSION}_mipsel_24kc.ipk"}
 if [ ! -f "$NETALIVE_IPK" ]; then
 	VERSION="$NETALIVE_C_VERSION" PKG_ARCH=mipsel_24kc \

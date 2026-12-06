@@ -68,7 +68,7 @@ fi
 [ -f "$AUTH_IPK" ] || { echo "missing $AUTH_IPK" >&2; exit 2; }
 
 # Link keep-alive (C port) ipk. 112KB, so the lite image carries it too.
-NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c1}
+NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c2}
 NETALIVE_IPK="$OUT/ipk/netalive_${NETALIVE_C_VERSION}_${ARCH}.ipk"
 if [ ! -f "$NETALIVE_IPK" ]; then
 	VERSION="$NETALIVE_C_VERSION" PKG_ARCH="$ARCH" \
