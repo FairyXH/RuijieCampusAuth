@@ -73,6 +73,20 @@ if [ ! -f "$NETALIVE_IPK" ]; then
 fi
 [ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
 
+# Self-hostable VPN plugins, embedded per docs/FIRMWARE_PLUGIN_POLICY.md.
+GNB_BIN=${GNB_BIN:-"$HOME/opengnb/gnb"}
+OPENGNB_IPK="$OUT/ipk/opengnb_1.6.9_${ARCH}.ipk"
+if [ ! -f "$OPENGNB_IPK" ]; then
+	GNB_BIN="$GNB_BIN" VERSION=1.6.9 PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk-opengnb.sh"
+fi
+[ -f "$OPENGNB_IPK" ] || { echo "missing $OPENGNB_IPK" >&2; exit 2; }
+
+N2N_IPK="$OUT/ipk/n2n_3.1.1_${ARCH}.ipk"
+if [ ! -f "$N2N_IPK" ]; then
+	VERSION=3.1.1 PKG_ARCH="$ARCH" sh "$ROOT/scripts/build-ipk-n2n.sh"
+fi
+[ -f "$N2N_IPK" ] || { echo "missing $N2N_IPK" >&2; exit 2; }
+
 # UA3F/UA2F from the mirror (arch/package/version).
 UA_IPK=
 if [ "$UA" != "none" ]; then
@@ -121,7 +135,7 @@ PACKAGES=$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$PKG_FILE" | tr '
 [ -n "$UA_IPK" ] && PACKAGES="$PACKAGES $UA_IPK"
 [ -n "$UA2F_LUCI" ] && PACKAGES="$PACKAGES $UA2F_LUCI"
 [ -n "$ZT_LUCI" ] && PACKAGES="$PACKAGES $ZT_LUCI"
-PACKAGES="$PACKAGES $AUTH_IPK $NETALIVE_IPK${THEME_IPKS} ${EXTRA_PACKAGES:-}"
+PACKAGES="$PACKAGES $AUTH_IPK $NETALIVE_IPK $OPENGNB_IPK $N2N_IPK${THEME_IPKS} ${EXTRA_PACKAGES:-}"
 
 # Files overlay: generic + board-specific.
 STAGE="$OUT/stage/$PROFILE"

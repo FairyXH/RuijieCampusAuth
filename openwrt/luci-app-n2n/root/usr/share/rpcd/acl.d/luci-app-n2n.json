@@ -1,0 +1,17 @@
+{
+	"luci-app-n2n": {
+		"description": "N2N virtual LAN management",
+		"read": {
+			"file": {
+				"/usr/sbin/n2n-status": [ "exec" ]
+			},
+			"uci": [ "n2n" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/n2n-status": [ "exec" ]
+			},
+			"uci": [ "n2n" ]
+		}
+	}
+}

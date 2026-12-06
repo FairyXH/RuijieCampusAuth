@@ -1,0 +1,95 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-n2n\n"
+"Language: zh_Hans\n"
+
+msgid "N2N"
+msgstr "N2N"
+
+msgid "Lightweight peer-to-peer virtual LAN. Edges connect through a supernode; the supernode can be public or self-hosted. The built-in Speck cipher needs no OpenSSL."
+msgstr "轻量 P2P 虚拟局域网。edge 通过 supernode 连接，supernode 可用公共节点或自建。内置 Speck 加密不需要 OpenSSL。"
+
+msgid "Edge"
+msgstr "Edge"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Community"
+msgstr "社区名"
+
+msgid "Network name. Edges with the same community and key join the same virtual LAN."
+msgstr "网络名。社区名和密钥相同的 edge 属于同一虚拟局域网。"
+
+msgid "Key"
+msgstr "密钥"
+
+msgid "Shared encryption key."
+msgstr "共享加密密钥。"
+
+msgid "Interface name"
+msgstr "接口名"
+
+msgid "Default n2n0."
+msgstr "默认 n2n0。"
+
+msgid "Tunnel address"
+msgstr "隧道地址"
+
+msgid "For example 10.2.0.1/24."
+msgstr "例如 10.2.0.1/24。"
+
+msgid "Supernode"
+msgstr "Supernode"
+
+msgid "host:port, for example n2n.example.net:7777."
+msgstr "host:端口，例如 n2n.example.net:7777。"
+
+msgid "Cipher"
+msgstr "加密算法"
+
+msgid "Speck (built-in, no OpenSSL)"
+msgstr "Speck（内置，无需 OpenSSL）"
+
+msgid "AES (needs OpenSSL)"
+msgstr "AES（需要 OpenSSL）"
+
+msgid "ChaCha20 (needs OpenSSL)"
+msgstr "ChaCha20（需要 OpenSSL）"
+
+msgid "Forward LAN traffic"
+msgstr "转发局域网流量"
+
+msgid "Allow the edge to route between the tunnel and the LAN (needs firewall forwarding)."
+msgstr "允许 edge 在隧道与局域网之间路由（需要防火墙转发）。"
+
+msgid "Local supernode"
+msgstr "本地 supernode"
+
+msgid "Run a supernode"
+msgstr "运行 supernode"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Community list file"
+msgstr "社区列表文件"
+
+msgid "Optional file with allowed community names, one per line."
+msgstr "可选，每行一个允许的社区名。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Interface"
+msgstr "接口"
+
+msgid "Address"
+msgstr "地址"

@@ -63,6 +63,21 @@ if [ ! -f "$NETALIVE_IPK" ]; then
 fi
 [ -f "$NETALIVE_IPK" ] || { echo "missing $NETALIVE_IPK" >&2; exit 2; }
 
+# Self-hostable VPN plugins, embedded per docs/FIRMWARE_PLUGIN_POLICY.md.
+GNB_BIN=${GNB_BIN:-"$HOME/opengnb/gnb"}
+OPENGNB_IPK="$OUT/ipk/opengnb_1.6.9_mipsel_24kc.ipk"
+if [ ! -f "$OPENGNB_IPK" ]; then
+	GNB_BIN="$GNB_BIN" VERSION=1.6.9 PKG_ARCH=mipsel_24kc \
+		sh "$ROOT/scripts/build-ipk-opengnb.sh"
+fi
+[ -f "$OPENGNB_IPK" ] || { echo "missing $OPENGNB_IPK" >&2; exit 2; }
+
+N2N_IPK="$OUT/ipk/n2n_3.1.1_mipsel_24kc.ipk"
+if [ ! -f "$N2N_IPK" ]; then
+	VERSION=3.1.1 PKG_ARCH=mipsel_24kc sh "$ROOT/scripts/build-ipk-n2n.sh"
+fi
+[ -f "$N2N_IPK" ] || { echo "missing $N2N_IPK" >&2; exit 2; }
+
 # Defaults chosen for a single-router, unattended deployment:
 # - wpad-mbedtls replaces the basic build so STA/enterprise/802.11r work.
 # - dnsmasq-full replaces dnsmasq; OpenClash needs its nftset/ipset support.
@@ -89,6 +104,7 @@ DEFAULT_PACKAGES="luci-ssl luci-i18n-base-zh-cn \
 	luci-app-wol luci-i18n-wol-zh-cn etherwake \
 	luci-app-commands luci-i18n-commands-zh-cn \
 	usbutils usb-modeswitch pciutils ethtool iw \
+	openvpn-mbedtls \
 	e2fsprogs dosfstools f2fs-tools ntfs-3g btrfs-progs block-mount \
 	bash curl ca-bundle unzip ip-full httping \
 	ruby ruby-yaml kmod-tun kmod-inet-diag kmod-netlink-diag \
@@ -206,7 +222,7 @@ ln -sf ../init.d/wwan-watchdog "$STAGE/etc/rc.d/S97wwan-watchdog"
 cd "$IB"
 PATH=/opt/openwrt/gnu-bin:$PATH make image \
 	PROFILE="$PROFILE" \
-	PACKAGES="$PACKAGES $UA3F_IPK $NETALIVE_IPK $THEME_IPK $THEME_I18N_IPK $VANTAGE_APP_IPK $VANTAGE_I18N_IPK $OPENCLASH_IPK $APP_IPK" \
+	PACKAGES="$PACKAGES $UA3F_IPK $NETALIVE_IPK $OPENGNB_IPK $N2N_IPK $THEME_IPK $THEME_I18N_IPK $VANTAGE_APP_IPK $VANTAGE_I18N_IPK $OPENCLASH_IPK $APP_IPK" \
 	FILES="$STAGE" \
 	-j"$JOBS"
 

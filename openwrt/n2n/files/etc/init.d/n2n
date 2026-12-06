@@ -1,0 +1,48 @@
+#!/bin/sh /etc/rc.common
+# N2N edge and optional supernode. Not enabled by default and installed as a
+# package (docs/FIRMWARE_PLUGIN_POLICY.md allows embedding self-hostable VPNs).
+
+START=90
+USE_PROCD=1
+
+start_service() {
+	config_load n2n
+	config_get_bool enabled main enabled 0
+	if [ "$enabled" = 1 ]; then
+		config_get community main community ''
+		config_get key main key ''
+		config_get device main device 'n2n0'
+		config_get ip main ip ''
+		config_get supernode main supernode ''
+		config_get cipher main cipher '3'
+		config_get_bool forwarding main forwarding 0
+
+		if [ -n "$community" ]; then
+			local args="-f -d $device -c $community -A $cipher"
+			[ -n "$key" ] && args="$args -k $key"
+			[ -n "$ip" ] && args="$args -a $ip"
+			[ -n "$supernode" ] && args="$args -l $supernode"
+			[ "$forwarding" = 1 ] && args="$args -r"
+
+			procd_open_instance edge
+			procd_set_param command /bin/sh -c "exec /usr/sbin/edge $args"
+			procd_set_param respawn
+			procd_set_param stderr 1
+			procd_close_instance
+		fi
+	fi
+
+	config_get_bool senabled supernode enabled 0
+	if [ "$senabled" = 1 ]; then
+		config_get port supernode port '7777'
+		config_get cfile supernode community_file ''
+		local sargs="-f -p $port"
+		[ -n "$cfile" ] && sargs="$sargs -c $cfile"
+
+		procd_open_instance supernode
+		procd_set_param command /bin/sh -c "exec /usr/sbin/supernode $sargs"
+		procd_set_param respawn
+		procd_set_param stderr 1
+		procd_close_instance
+	fi
+}

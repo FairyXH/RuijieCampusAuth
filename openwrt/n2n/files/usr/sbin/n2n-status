@@ -1,0 +1,17 @@
+#!/bin/sh
+# One-line JSON status for the LuCI page.
+
+. /lib/functions.sh
+
+config_load n2n
+config_get device main device 'n2n0'
+
+running=0
+pgrep -f '/usr/sbin/edge' >/dev/null 2>&1 && running=1
+snode=0
+pgrep -f '/usr/sbin/supernode' >/dev/null 2>&1 && snode=1
+
+addr=$(ip -4 -o addr show dev "$device" 2>/dev/null | awk '{print $4}')
+
+printf '{"running":%s,"supernode":%s,"iface":"%s","addr":"%s"}\n' \
+	"$running" "$snode" "$device" "${addr:-}"

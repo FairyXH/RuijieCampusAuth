@@ -41,3 +41,6 @@ luci-i18n-upnp-zh-cn
 luci-app-wol
 luci-i18n-wol-zh-cn
 etherwake
+
+# TLS VPN client/server (mbedTLS, no OpenSSL dependency)
+openvpn-mbedtls
