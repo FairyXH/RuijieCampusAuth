@@ -1,0 +1,27 @@
+#!/bin/sh
+# Give the OpenGNB tun device its own zone with lan<->vpn forwarding.
+# Idempotent; the interface name is the package default and can be changed
+# in /etc/config/opengnb (adjust the zone device to match).
+
+[ -f /etc/config/opengnb ] || exit 0
+uci -q show firewall 2>/dev/null | grep -q "\.name='vpn'" && exit 0
+
+z=$(uci add firewall zone)
+uci -q set "firewall.$z.name=vpn"
+uci -q set "firewall.$z.input=ACCEPT"
+uci -q set "firewall.$z.output=ACCEPT"
+uci -q set "firewall.$z.forward=ACCEPT"
+uci -q set "firewall.$z.device=gnb_tun"
+uci -q set "firewall.$z.masq=0"
+uci -q set "firewall.$z.mtu_fix=0"
+
+f=$(uci add firewall forwarding)
+uci -q set "firewall.$f.src=lan"
+uci -q set "firewall.$f.dest=vpn"
+
+f=$(uci add firewall forwarding)
+uci -q set "firewall.$f.src=vpn"
+uci -q set "firewall.$f.dest=lan"
+
+uci -q commit firewall
+exit 0

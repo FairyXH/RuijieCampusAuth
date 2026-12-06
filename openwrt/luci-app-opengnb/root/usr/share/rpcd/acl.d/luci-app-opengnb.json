@@ -1,0 +1,17 @@
+{
+	"luci-app-opengnb": {
+		"description": "OpenGNB virtual LAN management",
+		"read": {
+			"file": {
+				"/usr/sbin/opengnb-status": [ "exec" ]
+			},
+			"uci": [ "opengnb" ]
+		},
+		"write": {
+			"file": {
+				"/usr/sbin/opengnb-status": [ "exec" ]
+			},
+			"uci": [ "opengnb" ]
+		}
+	}
+}

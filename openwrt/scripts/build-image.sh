@@ -94,6 +94,9 @@ DEFAULT_PACKAGES="luci-ssl luci-i18n-base-zh-cn \
 	ruby ruby-yaml kmod-tun kmod-inet-diag kmod-netlink-diag \
 	$ALL_KMODS"
 PACKAGES=${PACKAGES:-$DEFAULT_PACKAGES}
+# Local ipk paths or extra package names (e.g. a package the mirror is
+# intermittently failing to serve). Appended after the tier list.
+[ -n "${EXTRA_PACKAGES:-}" ] && PACKAGES="$PACKAGES $EXTRA_PACKAGES"
 
 # ZeroTier is intentionally not embedded: it depends on one vendor's central
 # service. OpenGNB (self-hostable) replaces it as an optional ipk. See

@@ -1,0 +1,74 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-opengnb\n"
+"Language: zh_Hans\n"
+
+msgid "OpenGNB"
+msgstr "OpenGNB"
+
+msgid "Decentralized peer-to-peer virtual LAN. Index nodes only exchange addresses; data flows directly between nodes. Lite mode maps node id 1001 to 10.1.0.1/16 and 1002 to 10.1.0.2/16."
+msgstr "去中心化 P2P 虚拟局域网。index 节点只交换地址，数据在节点间直连。lite 模式下节点 ID 1001 对应 10.1.0.1/16，1002 对应 10.1.0.2/16。"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Enable"
+msgstr "启用"
+
+msgid "Node ID"
+msgstr "节点 ID"
+
+msgid "Integer node id. Lite mode maps 1001 to 10.1.0.1 and 1002 to 10.1.0.2."
+msgstr "整数节点 ID。lite 模式下 1001 对应 10.1.0.1，1002 对应 10.1.0.2。"
+
+msgid "Passcode"
+msgstr "通行码"
+
+msgid "8 hexadecimal characters. Nodes with the same index and passcode join the same virtual network; do not use a trivial value."
+msgstr "8 位十六进制字符。使用相同 index 和通行码的节点属于同一虚拟网络；请勿使用过于简单的值。"
+
+msgid "Interface name"
+msgstr "接口名"
+
+msgid "Default gnb_tun."
+msgstr "默认 gnb_tun。"
+
+msgid "Multi-socket"
+msgstr "多套接字"
+
+msgid "Improves NAT traversal."
+msgstr "提升 NAT 穿透成功率。"
+
+msgid "IPv4 only"
+msgstr "仅 IPv4"
+
+msgid "Index nodes"
+msgstr "Index 节点"
+
+msgid "One ip/port per entry, for example 101.32.178.3/9001."
+msgstr "每行一个 ip/端口，例如 101.32.178.3/9001。"
+
+msgid "Peer LAN routes"
+msgstr "对端局域网路由"
+
+msgid "One CIDR|via per entry, for example 10.0.1.0/24|10.1.0.2."
+msgstr "每行一条 CIDR|下一跳，例如 10.0.1.0/24|10.1.0.2。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Service"
+msgstr "服务"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "Interface"
+msgstr "接口"
+
+msgid "Address"
+msgstr "地址"

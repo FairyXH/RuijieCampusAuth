@@ -1,0 +1,30 @@
+#!/bin/sh
+# Apply the peer-LAN routes configured in /etc/config/opengnb after the
+# gnb tun device exists. Called in the background by /etc/init.d/opengnb.
+
+. /lib/functions.sh
+
+apply_routes() {
+	config_load opengnb
+	config_get ifname main ifname 'gnb_tun'
+
+	local i
+	for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		ip link show dev "$ifname" >/dev/null 2>&1 && break
+		sleep 1
+	done
+	ip link show dev "$ifname" >/dev/null 2>&1 || return 1
+
+	local r cidr via
+	for r in $(uci -q get opengnb.main.route); do
+		cidr=${r%%|*}
+		via=${r#*|}
+		[ -n "$cidr" ] && [ -n "$via" ] && [ "$cidr" != "$via" ] || continue
+		ip route replace "$cidr" via "$via" dev "$ifname"
+	done
+}
+
+case "$1" in
+	apply) apply_routes ;;
+	*) echo "usage: $0 apply" >&2; exit 1 ;;
+esac

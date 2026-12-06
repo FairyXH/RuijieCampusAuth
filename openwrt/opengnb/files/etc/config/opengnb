@@ -1,0 +1,12 @@
+config opengnb 'main'
+	option enabled '0'
+	option nodeid '1001'
+	option passcode ''
+	option ifname 'gnb_tun'
+	option multi_socket '1'
+	option ipv4_only '1'
+	list index '101.32.178.3/9001'
+	list index '38.47.98.200/9001'
+	# Peer LAN routes, one per line: <CIDR>|<GNB peer tun IP>.
+	# Example for the R3G LAN behind node 1002:
+	# list route '10.0.1.0/24|10.1.0.2'

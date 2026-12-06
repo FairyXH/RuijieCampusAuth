@@ -1,0 +1,49 @@
+#!/bin/sh /etc/rc.common
+# OpenGNB node. Not enabled by default and never part of the image; it is
+# installed as an ipk (docs/FIRMWARE_PLUGIN_POLICY.md).
+
+START=90
+USE_PROCD=1
+PROG=/usr/sbin/gnb
+
+start_service() {
+	config_load opengnb
+	config_get_bool enabled main enabled 0
+	[ "$enabled" = 1 ] || return 0
+
+	config_get nodeid main nodeid ''
+	[ -n "$nodeid" ] || return 0
+	config_get passcode main passcode ''
+	config_get ifname main ifname 'gnb_tun'
+	config_get_bool multi main multi_socket 1
+	config_get_bool ipv4_only main ipv4_only 1
+
+	# The ctl block lives on tmpfs: mmap of /etc is unreliable on some
+	# OpenWrt filesystems (the upstream manual calls this out).
+	local args="-n $nodeid -i $ifname -b /tmp/gnb.ctl"
+	[ -n "$passcode" ] && args="$args -p $passcode"
+	[ "$multi" = 1 ] && args="$args --multi-socket=on"
+	[ "$ipv4_only" = 1 ] && args="$args -4"
+
+	local idx
+	for idx in $(uci -q get opengnb.main.index); do
+		args="$args -I $idx"
+	done
+
+	# A stale ctl block (for example after an unclean stop) makes gnb fail
+	# to map it and crash-loop under procd.
+	rm -f /tmp/gnb.ctl
+
+	procd_open_instance
+	procd_set_param command /bin/sh -c "exec $PROG $args"
+	procd_set_param respawn
+	procd_set_param stderr 1
+	procd_close_instance
+
+	# Routes need the tun device, which appears a moment after start.
+	( /usr/sbin/opengnb-routes apply ) &
+}
+
+service_triggers() {
+	procd_add_reload_trigger 'opengnb'
+}

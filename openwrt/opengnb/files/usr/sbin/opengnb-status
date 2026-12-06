@@ -1,0 +1,16 @@
+#!/bin/sh
+# One-line JSON status for the LuCI page.
+
+. /lib/functions.sh
+
+config_load opengnb
+config_get nodeid main nodeid ''
+config_get ifname main ifname 'gnb_tun'
+
+running=0
+pgrep -f '/usr/sbin/gnb' >/dev/null 2>&1 && running=1
+
+addr=$(ip -4 -o addr show dev "$ifname" 2>/dev/null | awk '{print $4}')
+
+printf '{"running":%s,"nodeid":"%s","iface":"%s","addr":"%s"}\n' \
+	"$running" "$nodeid" "$ifname" "${addr:-}"
