@@ -1551,3 +1551,25 @@ netdev_tx ≈ nft(self_tx + other_tx)     # 上行
 - 环境注意：R3G 无 `pkill`，用 `/proc` 扫描 cmdline 精确匹配杀进程；
   `pgrep -f` 会匹配到自己的 shell 命令行，导致误判孤儿进程。
 
+## 30. 2026-12-07 R3G 刷入 0.15.2（压测修复版）
+
+- 00:30 经 LAN 刷入（FRP 因校园网凌晨断网离线，宿主机在
+  10.0.1.x 直连）。镜像 USB + bind mount，setsid 分离；00:33 以
+  新 boot_id `d80ee517…` 启动。
+- 验收：ruijie-auth 0.15.0-c2、netalive 0.5.0-c2、OpenGNB/N2N/
+  OpenVPN 内置，ZeroTier/natfrp 计数 0；`/etc/ruijie-auth/`（账号、
+  profiles、servers.json）、`/etc/netalive/stats.json`、`/etc/natfrp/`
+  全部保留；natfrp 二进制由 custom-packages 首启自动恢复并运行；
+  USB 自动挂载（fstab 修复生效）。
+- **发现：保留配置升级时 ruijie-auth 的 `enabled`/`device` 回退为
+  镜像默认（0/auto），账号数据完整**。根因：VM `~/rc/files` 里的
+  默认配置是 74e1c29 之前的旧拷贝（enabled=0）被烘进镜像；已把
+  修正后的默认（enabled=1）同步到 VM，后续镜像默认即启用。
+  刷机后已手动恢复 enabled=1/device=wan。此现象需在下次升级时
+  复核：若 conffile 保留仍不稳，考虑给镜像内插件补 keep.d。
+- 凌晨 00:34 守护进程在 wan 上寻服务器；校园网此时段拒绝认证
+  （"不在认证时段内"），守护进程按设计暂停/重试，白天窗口开放后
+  自动认证，natfrp 随之外网恢复后自动重连。
+- 教训：镜像默认配置改动后必须重新同步 VM 的 `~/rc/files`，
+  增量同步只传了 scripts/sources 会留下旧默认。
+
