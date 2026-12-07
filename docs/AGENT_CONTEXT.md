@@ -1717,7 +1717,7 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
 - **构建器**：OpenWrt 24.10.8 Image Builder（SHA256
   `cf96139bad371b4fb8b520599c3b245d71cb3a96992e0378950d2245eed8a689`）。
   `fetch-imagebuilder.sh` 原先只固定 24.10.0 的哈希，24.10.8 会校验失败；
-  已按 VERSION 分版本映射（commit `2c7f0a1`）。
+  已按 VERSION 分版本映射（commit `b692bb7`）。
 - **R3G 0.15.6**：55,389,306 B，SHA256
   `9785332581947684aae2bcc1e48e9e1959e0199ba5d312f1918282978bc732bf`，
   516 包；manifest 为 `ruijie-auth 0.15.0-c3` / `netalive 0.5.0-c3`；
