@@ -1747,10 +1747,15 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
 - 状态：`zerotier-cli info` = ONLINE；`listnetworks` = OK；PC
   ping `10.90.5.142` 通。防火墙已有 `zt+ tun+` zone 和
   lan↔zerotier 转发，`ip_forward=1`。
-- 持久化：`/etc/custom-packages/` 增 `zerotier.ipk.gz` 与三个依赖
-  ipk.gz；`install.sh` 改为 natfrp / ZeroTier 两个独立条件块，
-  natfrp 先 `mv` 旧二进制再写入（避免运行中 ETXTBSY）；
-  `keep.d/custom-packages` 保留该目录，sysupgrade 后自动恢复。
+- 持久化：`/etc/custom-packages/` 增 `zerotier.ipk.gz`、三个依赖
+  ipk.gz 与 `luci-app-zerotier.ipk.gz`；`install.sh` 改为 natfrp /
+  ZeroTier / LuCI 三个独立条件块，natfrp 先 `mv` 旧二进制再写入
+  （避免运行中 ETXTBSY）；`keep.d/custom-packages` 保留该目录，
+  sysupgrade 后自动恢复。
+- LuCI：`luci-app-zerotier 1.0.0` 已安装，菜单
+  `admin/vpn/zerotier`（VPN → ZeroTier），zh-cn 词条与 ACL 齐全；
+  静态页 `zerotier/settings.js` HTTP 200。装完清过
+  `/tmp/luci-indexcache*`，浏览器需硬刷新一次。
 - 验证恢复脚本重复执行无报错；ZeroTier 重启后仍为同节点、
   同地址、ONLINE。
 - R4A 的 ZT peer `162dcb1541` 曾短暂出现在 peers（RELAY、无收发）
