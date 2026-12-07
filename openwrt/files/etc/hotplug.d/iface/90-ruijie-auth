@@ -11,4 +11,20 @@ case "$INTERFACE" in
 esac
 
 [ -x /usr/sbin/ruijie-auth ] || exit 0
+
+# With an explicit device list, an event on any other link cannot change the
+# answer. Reloading there only aborts the live EAP session (a flapping
+# secondary WAN would re-authenticate every few seconds).
+wanted=$(uci -q get ruijie-auth.main.device)
+if [ -n "$wanted" ] && [ "$wanted" != "auto" ]; then
+	match=0
+	for dev in $wanted; do
+		if [ "$dev" = "$INTERFACE" ] || [ "$dev" = "$DEVICE" ]; then
+			match=1
+			break
+		fi
+	done
+	[ "$match" = 1 ] || exit 0
+fi
+
 /usr/sbin/ruijie-auth reload >/dev/null 2>&1 || true
