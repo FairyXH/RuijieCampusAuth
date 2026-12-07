@@ -56,7 +56,7 @@ MIHOMO_URL="https://github.com/MetaCubeX/mihomo/releases/download/v${MIHOMO_VERS
 MIHOMO_GZ=${MIHOMO_GZ:-"$OUT/openclash/mihomo-linux-mipsle-softfloat-v${MIHOMO_VERSION}.gz"}
 
 # Link keepalive daemon (Go). Built from this tree, so the ipk is local.
-NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c2}
+NETALIVE_C_VERSION=${NETALIVE_C_VERSION:-0.5.0-c3}
 NETALIVE_IPK=${NETALIVE_IPK:-"$OUT/ipk/netalive_${NETALIVE_C_VERSION}_mipsel_24kc.ipk"}
 if [ ! -f "$NETALIVE_IPK" ]; then
 	VERSION="$NETALIVE_C_VERSION" PKG_ARCH=mipsel_24kc \
@@ -144,7 +144,7 @@ extract_ipk() {
 	tar -xzf "$dest.extract/data.tar.gz" -C "$dest"
 }
 
-AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c2}
+AUTH_C_VERSION=${AUTH_C_VERSION:-0.15.0-c3}
 APP_IPK="$OUT/ipk-c/ruijie-auth_${AUTH_C_VERSION}_mipsel_24kc.ipk"
 if [ ! -f "$APP_IPK" ]; then
 	PATH="${TOOLCHAIN_BIN:-$HOME/src/sdk-24.10.8/staging_dir/toolchain-mipsel_24kc_gcc-13.3.0_musl/bin}:$PATH" \

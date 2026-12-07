@@ -11,11 +11,11 @@ set -eu
 # binary links dynamically against libcurl4, which every 24.10 image
 # that ships curl already carries.
 #
-# Output: build/ipk/netalive_0.5.0-c1_mipsel_24kc.ipk
+# Output: build/ipk/netalive_0.5.0-c3_mipsel_24kc.ipk
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 OUT=${OUT_DIR:-"$ROOT/build"}
-VERSION=${VERSION:-0.5.0-c1}
+VERSION=${VERSION:-0.5.0-c3}
 ARCH=${PKG_ARCH:-mipsel_24kc}
 SDK=${SDK:-"$HOME/src/sdk-24.10.8"}
 TOOLCHAIN="$SDK/staging_dir/toolchain-mipsel_24kc_gcc-13.3.0_musl"

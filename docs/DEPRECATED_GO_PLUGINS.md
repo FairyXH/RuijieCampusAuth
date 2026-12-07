@@ -8,8 +8,8 @@
 
 | 插件 | 正式版本 | 源码 | 产物 |
 |---|---|---|---|
-| 锐捷认证 | 0.15.0-c1 | `openwrt/ruijie-auth-c/` | `ruijie-auth_0.15.0-c1_mipsel_24kc.ipk`（583KB，静态） |
-| 网络保活 | 0.5.0-c1 | `openwrt/netalive-c/` | `netalive_0.5.0-c1_mipsel_24kc.ipk`（62KB，依赖 libcurl4） |
+| 锐捷认证 | 0.15.0-c3 | `openwrt/ruijie-auth-c/` | `ruijie-auth_0.15.0-c3_mipsel_24kc.ipk`（536KB，静态） |
+| 网络保活 | 0.5.0-c3 | `openwrt/netalive-c/` | `netalive_0.5.0-c3_mipsel_24kc.ipk`（61KB，依赖 libcurl4） |
 
 ## 为什么弃用
 
