@@ -1673,3 +1673,41 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
   （`force_dns=0`），属设备配置而非固件内置。
 - 认证在 01:50 处于“重试中/未找到认证服务器”，与校园网凌晨策略
   一致，非固件问题。
+
+## 34. 2026-12-07 C 插件全功能验证与 c3 修复
+
+- **范围**：R3G（10.0.1.1）上的 `ruijie-auth 0.15.0-c2` 与
+  `netalive 0.5.0-c2`，逐 CLI 子命令、配置增删改、LuCI 每页/每按钮
+  等价命令、启停/自启/nft 生命周期、50 并发与资源采样。配置测试前
+  备份到设备 `/tmp/verify-baseline/`，每轮按 md5 精确还原；证据在
+  `logs/verify-2026-12-07/`（不入库）。
+- **正常项**：认证 EAP-MD5 在线；selftest 6/6；pause/resume/logoff/
+  auth/reload、账号/档案/服务器/探测缓存/MAC 增删改、服务启停与
+  `S95/S96` 自启；netalive watch→probe→active（5/1 Mbps 实测
+  5.00/1.00）、让行（其他流量出现后 ≤2s 进 cooldown，yields+1）、
+  节点池导入、window 三条命令、nft 表启停建删、50×并发 status
+  全部合法、dmesg 零故障。
+- **缺陷 1（netalive，移植回归）**：窗口/状态时间/日周统计按 UTC。
+  设备无 tzdata，`TZ=Asia/Shanghai` 无法解析，C 版直接用
+  `localtime_r`；Go 版内嵌 tzdata。实测本地 12:00 时 status 显示
+  04:00、`window.in_window=false`（应 true）。修复：`wall_localtime()`
+  在 TZ 名无 zoneinfo 时解析 `/etc/TZ` 偏移（与 ruijie-auth 相同），
+  覆盖 `wall_now_tm`、stats 日/周/月键与 `saved_at`。
+- **缺陷 2（ruijie-auth 稳定性）**：`/etc/hotplug.d/iface/90-ruijie-auth`
+  对所有非 LAN 的 ifup/ifdown 都 `reload`。本机 wwan 被
+  wwan-watchdog 高频重连（每 20–30s），导致认证每 20–30s 重建一次
+  （14h 内 success_count 1988，日志 1MB/小时）。因果验证：移走钩子
+  75s，认证次数 208→208（0 次）；恢复钩子 45s 后 +6。修复：配置
+  `device` 为固定列表时，仅当事件接口/设备在列表内才 reload。
+  修复后 61s 内 wwan ifup +2、认证重认证 0。
+- **缺陷 3（netalive 输入校验）**：`probe --direction sideways` 静默
+  按双向执行；改为与 `nodes` 一致，报错 exit 2。
+- **版本/产物**：`netalive 0.5.0-c3`（62,740 B，sha256
+  `8fcd360e…`）、`ruijie-auth 0.15.0-c3`（548,541 B，sha256
+  `c1bd5ab1…`），已装 R3G；镜像构建脚本默认版本同步为 c3。
+  工具包顶层新增 c3 hotfix ipk，`checksums.txt` 54 项全过；0.15.5
+  镜像本身仍内置 c2，下次构建才内置 c3。
+- **注意**：c3 生效后 netalive 会按现有配置在 06:00–24:00 真实保持
+  50/8 Mbps；此前因 UTC 缺陷实际只在本地 14:00–24:00 运行。流量
+  消耗属配置行为，若需下调改 `keep_down/keep_up`。
+- 报告：`docs/VERIFICATION_C_PLUGINS_R3G_2026-12-07.md`。

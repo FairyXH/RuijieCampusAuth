@@ -77,3 +77,17 @@ netalive，并让 R4A 精简版也能装（Go 版 2.5MB，R4A 放不下）。
   nft 表建立/计数器增长、状态文件 JSON、SIGTERM 清理；不得长期启用、
   不得改生产配置；测试后卸载或保持 disabled。
 - 交付：Go 版仍保留在仓库（存档），镜像构建切到 C 版后 R3G/R4A 均减小。
+
+## 2026-12-07 验证修正（0.5.0-c3）
+
+- **本地时间**：Go 版二进制内嵌 tzdata，`TZ=Asia/Shanghai` 可解析；
+  C 版直接 `localtime_r`，在无 `/usr/share/zoneinfo` 的镜像上回退
+  UTC，导致窗口与日/周/月统计偏 8 小时。已在 `util.c` 增加
+  `wall_localtime()`：TZ 为无法解析的时区名时，解析 `/etc/TZ` 的
+  POSIX 偏移（与 `ruijie-auth` 的 `local_time()` 同一套逻辑），
+  `wall_now_tm`、`stats.c` 全部改走该函数。
+- **输入校验**：`probe --direction` 现与 `nodes` 一致，只接受
+  `down|up`，其它值报错 exit 2（此前静默按双向探测）。
+- 目标侧实测（R3G，本地 12:19）：status 时间 12:19、
+  `window.in_window=true`、`saved_at` 12:19；active 时
+  50/8 Mbps 限速与 nft self 计数同步增长；让行 ≤2s。
