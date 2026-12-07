@@ -456,6 +456,11 @@ static int run_probe(int argc, char **argv)
 		}
 	}
 
+	if (direction && strcmp(direction, "down") && strcmp(direction, "up")) {
+		fprintf(stderr, "--direction 只支持 down 或 up\n");
+		return 2;
+	}
+
 	memset(&cfg, 0, sizeof(cfg));
 	if (config_load(NA_CONFIG_PATH, &cfg, err, sizeof(err)) != 0) {
 		fprintf(stderr, "读取配置失败: %s\n", err);
