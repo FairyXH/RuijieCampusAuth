@@ -18,7 +18,8 @@ static void stats_roll(NaTracker *t, time_t now)
 	struct tm tm;
 	char key[16];
 
-	localtime_r(&now, &tm);
+	if (!wall_localtime(now, &tm))
+		memset(&tm, 0, sizeof tm);
 	strftime(key, sizeof(key), "%Y-%m-%d", &tm);
 	if (!t->day.key || strcmp(t->day.key, key)) {
 		bucket_set_key(&t->day, key);
@@ -32,7 +33,8 @@ static void stats_roll(NaTracker *t, time_t now)
 		time_t monday = now - (time_t)days_from_monday * 86400;
 		struct tm mtm;
 
-		localtime_r(&monday, &mtm);
+		if (!wall_localtime(monday, &mtm))
+			memset(&mtm, 0, sizeof mtm);
 		strftime(key, sizeof(key), "%Y-%m-%d", &mtm);
 	}
 	if (!t->week.key || strcmp(t->week.key, key)) {

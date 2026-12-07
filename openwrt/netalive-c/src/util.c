@@ -356,11 +356,111 @@ int64_t mono_ms(void)
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+/* OpenWrt images often ship without /usr/share/zoneinfo; the Go reference
+ * embeds tzdata so TZ=Asia/Shanghai still resolves. Reproduce that by
+ * falling back to the POSIX TZ string in /etc/TZ (for example "<+08>-8").
+ * Returns the east-of-UTC offset in seconds. */
+static long posix_tz_offset(const char *spec)
+{
+	const char *p = spec;
+	long hours = 0, minutes = 0, seconds = 0;
+	int negative = 0;
+	long value;
+
+	if (!p || !*p)
+		return 0;
+	if (*p == '<') {
+		while (*p && *p != '>')
+			p++;
+		if (*p == '>')
+			p++;
+	} else {
+		while ((*p >= 'A' && *p <= 'Z') ||
+		       (*p >= 'a' && *p <= 'z'))
+			p++;
+	}
+	if (*p == '+' || *p == '-') {
+		negative = *p == '-';
+		p++;
+	}
+	if (*p < '0' || *p > '9')
+		return 0;
+	hours = strtol(p, (char **)&p, 10);
+	if (*p == ':') {
+		minutes = strtol(p + 1, (char **)&p, 10);
+		if (*p == ':')
+			seconds = strtol(p + 1, (char **)&p, 10);
+	}
+	value = hours * 3600 + minutes * 60 + seconds;
+	if (negative)
+		value = -value;
+	/* POSIX offsets are "add to local to get UTC"; negate for east. */
+	return -value;
+}
+
+static long etc_tz_offset(void)
+{
+	char spec[64];
+	ssize_t n;
+	int fd;
+	char *trimmed;
+	char *newline;
+	long offset;
+
+	fd = open("/etc/TZ", O_RDONLY);
+	if (fd < 0)
+		return 0;
+	n = read(fd, spec, sizeof spec - 1);
+	close(fd);
+	if (n <= 0)
+		return 0;
+	spec[n] = '\0';
+	trimmed = str_trim_dup(spec);
+	newline = strchr(trimmed, '\n');
+	if (newline)
+		*newline = '\0';
+	offset = posix_tz_offset(trimmed);
+	free(trimmed);
+	return offset;
+}
+
+/* True when TZ names a zoneinfo file this system cannot load. */
+static int tz_name_unresolved(void)
+{
+	const char *tz = getenv("TZ");
+	char path[512];
+	const char *name;
+
+	if (!tz || !*tz)
+		return 0;
+	name = tz;
+	if (*name == ':')
+		name++;
+	if (*name == '/')
+		return access(name, R_OK) != 0;
+	if (!strchr(name, '/'))
+		return 0; /* POSIX TZ string: libc handles it */
+	snprintf(path, sizeof path, "/usr/share/zoneinfo/%s", name);
+	return access(path, R_OK) != 0;
+}
+
+int wall_localtime(time_t seconds, struct tm *out)
+{
+	if (tz_name_unresolved()) {
+		long east = etc_tz_offset();
+		time_t shifted = seconds + east;
+
+		return gmtime_r(&shifted, out) != NULL;
+	}
+	return localtime_r(&seconds, out) != NULL;
+}
+
 void wall_now_tm(struct tm *out)
 {
 	time_t now = time(NULL);
 
-	localtime_r(&now, out);
+	if (!wall_localtime(now, out))
+		memset(out, 0, sizeof *out);
 }
 
 void wall_now_str(char out[20])

@@ -16,10 +16,10 @@
 #include <time.h>
 
 #ifndef NA_VERSION
-#define NA_VERSION "0.5.0-c1"
+#define NA_VERSION "0.5.0-c3"
 #endif
 #ifndef NA_COMMIT
-#define NA_COMMIT "c1"
+#define NA_COMMIT "c3"
 #endif
 
 /* 0x4e41 == "NA": every keep-alive packet carries this socket mark. */
@@ -68,6 +68,8 @@ int run_cmd(char *const argv[], const char *input, size_t input_len,
 	    StrBuf *out, int combined, int *exit_code);
 
 int64_t mono_ms(void);
+/* localtime_r with a /etc/TZ fallback for images without zoneinfo. */
+int wall_localtime(time_t seconds, struct tm *out);
 void wall_now_str(char out[20]);
 void wall_now_tm(struct tm *out);
 
