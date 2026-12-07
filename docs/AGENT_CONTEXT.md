@@ -1711,3 +1711,29 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
   50/8 Mbps；此前因 UTC 缺陷实际只在本地 14:00–24:00 运行。流量
   消耗属配置行为，若需下调改 `keep_down/keep_up`。
 - 报告：`docs/VERIFICATION_C_PLUGINS_R3G_2026-12-07.md`。
+
+## 35. 2026-12-07 双镜像 0.15.6 / 0.13.12（内置 c3）
+
+- **构建器**：OpenWrt 24.10.8 Image Builder（SHA256
+  `cf96139bad371b4fb8b520599c3b245d71cb3a96992e0378950d2245eed8a689`）。
+  `fetch-imagebuilder.sh` 原先只固定 24.10.0 的哈希，24.10.8 会校验失败；
+  已按 VERSION 分版本映射（commit `2c7f0a1`）。
+- **R3G 0.15.6**：55,389,306 B，SHA256
+  `9785332581947684aae2bcc1e48e9e1959e0199ba5d312f1918282978bc732bf`，
+  516 包；manifest 为 `ruijie-auth 0.15.0-c3` / `netalive 0.5.0-c3`；
+  rootfs 内 `ruijie-auth` md5 `62caa948…`、`netalive` `fb1028c2…`、
+  `90-ruijie-auth` `d095e6b7…`、`cfg80211.ko` `05a8b5e9…`。
+- **R4A 0.13.12**：10,290,274 B，SHA256
+  `9e58b5a12bf7fe9c880357d44bebaaf3f94c3e9538809a0517b2ff447d83dfa7`，
+  241 包；BUILD_INFO 记录解锁模块 `05a8b5e9…`；rootfs 四个关键文件
+  md5 与 R3G 相同。
+- 工具包：`MiR3G_V1-Openwrt/` 与 `MiR4A_V1-Openwrt/` 顶层已切到
+  0.15.6 / 0.13.12，旧版移入 `Backup/firmware-0.15.5/`、
+  `Backup/firmware-0.13.11/`；两份均含 c2/c3 ipk（c2 供回滚），
+  `checksums.txt` 分别 56/49 项全过。
+- 构建坑：VM 工作副本必须先同步 `openwrt/files`、`openwrt/kmods`、
+  `openwrt/scripts`（含 `packages/lite.txt`）。缺 `91-nlbwmon.conf`
+  会中断 R4A；缺 `kmods/6.6.144/cfg80211.ko` 会静默产出官方模块
+  （BUILD_INFO 会显示“无”），必须检查再发布。
+- 发布：GitHub release `firmware-0.15.6`，资产含双镜像、双 manifest、
+  c3 插件 ipk、OpenGNB/N2N、kmod-cfg80211、SHA256SUMS.txt。

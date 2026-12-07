@@ -21,7 +21,14 @@ TARBALL="$NAME.tar.zst"
 BASE=${BASE:-"https://downloads.openwrt.org/releases/${VERSION}/targets/${TARGET}/${SUBTARGET}"}
 SHA256=${SHA256:-}
 if [ "$TARGET/$SUBTARGET" = "ramips/mt7621" ]; then
-	SHA256=${SHA256:-37b9bff3d501a79f63f146c6cecbd8223d48559a8b776e5ceb2672493f571b3e}
+	case "$VERSION" in
+	24.10.0)
+		SHA256=${SHA256:-37b9bff3d501a79f63f146c6cecbd8223d48559a8b776e5ceb2672493f571b3e}
+		;;
+	24.10.8)
+		SHA256=${SHA256:-cf96139bad371b4fb8b520599c3b245d71cb3a96992e0378950d2245eed8a689}
+		;;
+	esac
 fi
 
 mkdir -p "$DEST"
