@@ -1737,3 +1737,23 @@ rootfs 无 watchdog、无 zt-zone、无 DoH 泄露。
   （BUILD_INFO 会显示“无”），必须检查再发布。
 - 发布：GitHub release `firmware-0.15.6`，资产含双镜像、双 manifest、
   c3 插件 ipk、OpenGNB/N2N、kmod-cfg80211、SHA256SUMS.txt。
+
+## 36. 2026-12-07 R3G 本机 ZeroTier 恢复（设备侧）
+
+- 固件策略不内置 ZeroTier，但 R3G 手工安装了 `zerotier 1.14.1-r3`
+  及依赖 `libstdcpp6/libminiupnpc/libnatpmp1`。现有
+  `/etc/config/zerotier` 未动：节点 `ecb7b7fc86`、网络
+  `a581878f7d17481a`、地址 `10.90.5.142/24`。
+- 状态：`zerotier-cli info` = ONLINE；`listnetworks` = OK；PC
+  ping `10.90.5.142` 通。防火墙已有 `zt+ tun+` zone 和
+  lan↔zerotier 转发，`ip_forward=1`。
+- 持久化：`/etc/custom-packages/` 增 `zerotier.ipk.gz` 与三个依赖
+  ipk.gz；`install.sh` 改为 natfrp / ZeroTier 两个独立条件块，
+  natfrp 先 `mv` 旧二进制再写入（避免运行中 ETXTBSY）；
+  `keep.d/custom-packages` 保留该目录，sysupgrade 后自动恢复。
+- 验证恢复脚本重复执行无报错；ZeroTier 重启后仍为同节点、
+  同地址、ONLINE。
+- R4A 的 ZT peer `162dcb1541` 曾短暂出现在 peers（RELAY、无收发）
+  后消失；按用户要求暂不处理 R4A。
+- OpenVPN/OpenGNB 仍在本机运行但无对端；N2N 仍 disabled；
+  R3G 没有 WireGuard 配置/密钥。
